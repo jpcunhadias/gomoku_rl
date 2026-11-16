@@ -43,7 +43,7 @@ further. Full writeup: `docs/archive/CYCLE1_COLDSTART_MECHANISM.md`.
 
 ## Cycle 2
 
-### Status: ✅ Completed — v4 validated, beats Cycle 1 in arena (100W-0L-100D)
+### Status: ✅ Completed — v4 validated, beats Cycle 1 in arena (199W-0L-1D after the arena-confound fix; the original 100W-0L-100D was confounded)
 
 ### Phase 1: Initial Success (v1)
 - **Achievement**: Excellent exploration metrics achieved
@@ -105,8 +105,13 @@ median 0.628 — **first time this checkbox has passed**. But value head shows n
 pre-tanh saturation 43.8% (was 10.5%, threshold <20%), Brier 0.677 (was 0.609), ECE 0.226 (was
 0.136) — flagged, not yet fixed.
 
-**Arena vs. Cycle 1**: 200 games, 800 sims/move, ~2.5hr. **100 wins / 0 losses / 100 draws,
-decisive win rate 1.0 (Wilson95 [0.963, 1.0])**. Cycle 1 never won a single game. Notable color
+**Arena vs. Cycle 1**: 200 games, 800 sims/move, ~2.5hr. Originally reported as **100 wins / 0
+losses / 100 draws, decisive win rate 1.0 (Wilson95 [0.963, 1.0])** — *superseded*: that arena
+was confounded (only the candidate got the c_puct schedule bonus, and the run was deterministic,
+so it replayed 2 distinct games 100 times each). The rerun under the fixed, symmetric arena gave
+**199-0-1**, but stochastic eval only randomizes plies 0-1, so those 200 games reduce to a handful
+of distinct trajectories: read it as direction (Cycle 2 never lost), not a precise win rate — see
+`docs/current/ARENA_TRAJECTORY_INDEPENDENCE.md`. The original notes: Cycle 1 never won a single game. Notable color
 pattern: candidate won 100/100 as Black, drew (never lost) 100/100 as White — first-move
 advantage looks strong on this board, and Cycle 1 never converts it even when it gets it.
 
@@ -151,17 +156,27 @@ Full writeup: `docs/archive/CYCLE2_V4_VALIDATION_AND_ARENA.md`.
    apply it to a from-scratch cycle's own cold-start self-play (see the Cycle 1 addendum)
 8. **Report win rates split by color, not just aggregate**, in any arena comparison — first-move
    advantage looks strong on this board (see Cycle 2 Phase 5)
+9. **Evaluate calibration on a held-out split, not the training buffer** — comparing two models'
+   calibration on *their own* training buffers isn't a controlled test; different buffers have
+   different difficulty. Use `scripts/diagnose_value_head_holdout.py`. See
+   `docs/archive/VALUE_HEAD_CALIBRATION_INVESTIGATION.md`.
 
 ---
 
 ## Next Steps
 
-1. **Value-head overconfidence** (Cycle 2: pre-tanh saturation 43.8%, degraded Brier/ECE) —
-   investigate before trusting Cycle 3+ value predictions or using this model as a sweep
-   evaluator. Candidate fix: revisit the value-head weight-decay/LR split in
-   `cli/train/train_loop_main.py`.
-2. **The small parameter sweep** (tau, dirichlet_epsilon; 3-4 settings each, c_puct fixed) —
-   now unblocked, with a validated Cycle 1→2 baseline pair to compare against.
+1. ~~Value-head overconfidence~~ **Investigated and closed** — didn't survive a controlled
+   held-out test (training on Cycle 2 improved Brier 0.816→0.548 and ECE 0.178→0.138 on genuinely
+   unseen positions; the original cross-buffer comparison that flagged this was methodologically
+   flawed). See `docs/archive/VALUE_HEAD_CALIBRATION_INVESTIGATION.md`.
+2. ~~The small parameter sweep~~ **Run, but every result predates a real arena confound found
+   during a later soundness audit** — `scripts/arena.py` hard-coded the candidate to always get
+   a search-time c_puct bonus the baseline never got, and the model under test was always the
+   candidate. Fixed (`--candidate_schedule` now defaults to `False`, matching `--baseline_schedule`),
+   but nothing has been rerun under the fix yet. **Rerunning the sweep under the fix is the
+   actual next step**, not starting something new — see `docs/current/SWEEP_TAU_DIRICHLET.md`.
 3. **DVC/MLflow backup wiring** — still parked; revisit once the sweep starts producing multiple
    comparable runs worth not losing.
+4. **The XAI layer** — waiting on arena results being trustworthy again before building
+   explainability tooling on top of "which model is actually stronger."
 

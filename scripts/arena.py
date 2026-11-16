@@ -52,7 +52,7 @@ def load_player(
     try:
         sd = torch.load(ckpt, map_location=device)["model_state_dict"]
     except Exception as e:
-        raise RuntimeError(f"Failed to load checkpoint {ckpt}: {e}")
+        raise RuntimeError(f"Failed to load checkpoint {ckpt}: {e}") from e
 
     model.load_state_dict(sd)
     model.eval()
@@ -90,6 +90,26 @@ def load_player(
     return player
 
 
+def _dedupe_move_lists(move_lists):
+    """Return the indices of the first occurrence of each byte-identical move sequence.
+
+    play_one's stochastic eval only randomizes plies 0-1 (root Dirichlet noise + a small
+    temperature); every ply after that runs at temperature=0, i.e. deterministic MCTS argmax.
+    Since MCTS given a fixed board + fixed weights + fixed simulation count is a deterministic
+    function, once two games land on the same ply-0/1 outcome their entire remainder is
+    identical, and they are not independent trials for statistical purposes even though they
+    came from separate play_one() calls with separately-seeded root noise.
+    """
+    seen = set()
+    reps = []
+    for i, moves in enumerate(move_lists):
+        key = tuple(moves)
+        if key not in seen:
+            seen.add(key)
+            reps.append(i)
+    return reps
+
+
 def wilson_ci(p, n, z=1.96):
     denom = 1 + (z * z) / n
     center = (p + (z * z) / (2 * n)) / denom
@@ -110,7 +130,7 @@ def _normalize_opening(op):
     return out
 
 
-def play_one(p_black, p_white, opening=None, stochastic=False):
+def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
     """
     Play a single game between p_black and p_white with optional opening and stochastic eval.
 
@@ -119,6 +139,9 @@ def play_one(p_black, p_white, opening=None, stochastic=False):
         p_white: White player (MCTSPlayer)
         opening: Optional list of (row, col) moves to apply before starting
         stochastic: If True, apply stochastic evaluation (temperature and root noise)
+        history: If a list is passed, every move actually played (opening moves included) is
+            appended to it as a ``(row, col)`` tuple, in order. The full game is replayable from
+            an empty board using this list alone. Default ``None`` records nothing.
 
     Returns:
         Winner: 1 (black wins), 2 (white wins), or 0 (draw)
@@ -143,6 +166,8 @@ def play_one(p_black, p_white, opening=None, stochastic=False):
         opening = _normalize_opening(opening)
         for r, c in opening:
             board.apply_move(r, c)
+            if history is not None:
+                history.append((r, c))
             # Update both trees
             if hasattr(p_black.mcts, "update_with_move"):
                 p_black.mcts.update_with_move((r, c))
@@ -195,6 +220,8 @@ def play_one(p_black, p_white, opening=None, stochastic=False):
             action = board.index_to_move(action)
 
         board.apply_move(*action)
+        if history is not None:
+            history.append((int(action[0]), int(action[1])))
 
         if hasattr(p_black.mcts, "update_with_move"):
             p_black.mcts.update_with_move(action)
@@ -209,9 +236,7 @@ def play_one(p_black, p_white, opening=None, stochastic=False):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument(
-        "--cycle", type=int, default=-1, help="Experiment cycle id for logging"
-    )
+    ap.add_argument("--cycle", type=int, default=-1, help="Experiment cycle id for logging")
     ap.add_argument("--baseline", required=True)
     ap.add_argument("--candidate", required=True)
     ap.add_argument(
@@ -230,7 +255,15 @@ def main():
     ap.add_argument(
         "--baseline_schedule",
         action="store_true",
-        help="If set, baseline also uses schedule (usually OFF).",
+        help="If set, baseline uses the c_puct schedule. Off by default.",
+    )
+    ap.add_argument(
+        "--candidate_schedule",
+        action="store_true",
+        help="If set, candidate uses the c_puct schedule. Off by default - both sides get "
+        "the same search-time configuration unless you deliberately ask for an asymmetric "
+        "test, so a win reflects the trained weights, not one side getting extra "
+        "exploration bonus during search that the other didn't.",
     )
     ap.add_argument(
         "--stochastic_eval",
@@ -244,12 +277,8 @@ def main():
         default=0.12,
         help="Dirichlet epsilon at root (ply 0)",
     )
-    ap.add_argument(
-        "--eval_tau0", type=float, default=0.08, help="Temperature at ply 0"
-    )
-    ap.add_argument(
-        "--eval_tau1", type=float, default=0.05, help="Temperature at ply 1"
-    )
+    ap.add_argument("--eval_tau0", type=float, default=0.08, help="Temperature at ply 0")
+    ap.add_argument("--eval_tau1", type=float, default=0.05, help="Temperature at ply 1")
     ap.add_argument(
         "--opening_set",
         type=str,
@@ -276,16 +305,14 @@ def main():
     # Load opening set if provided
     openings = None
     if args.opening_set:
-        with open(args.opening_set, "r") as f:
+        with open(args.opening_set) as f:
             content = f.read()
             # Try JSON first, then JSONL
             try:
                 openings = json.loads(content)
             except json.JSONDecodeError:
                 openings = [
-                    json.loads(line)
-                    for line in content.strip().split("\n")
-                    if line.strip()
+                    json.loads(line) for line in content.strip().split("\n") if line.strip()
                 ]
         print(f"Loaded {len(openings)} openings from {args.opening_set}")
 
@@ -294,7 +321,8 @@ def main():
         opening_rng.shuffle(openings)
         print(f"Shuffled openings using seed {args.seed}")
 
-    # Build four players: baseline (no schedule by default) and candidate (with schedule)
+    # Build four players: both sides get the same c_puct schedule setting by default
+    # (both off), so a win reflects the trained weights, not an asymmetric search-time bonus
     base_black = load_player(
         args.baseline,
         device,
@@ -323,8 +351,8 @@ def main():
         args.candidate,
         device,
         args.sims,
-        use_schedule=True,
-        schedule=schedule,
+        use_schedule=args.candidate_schedule,
+        schedule=schedule if args.candidate_schedule else None,
         stochastic=args.stochastic_eval,
         root_eps=args.eval_root_eps,
         tau0=args.eval_tau0,
@@ -335,8 +363,8 @@ def main():
         args.candidate,
         device,
         args.sims,
-        use_schedule=True,
-        schedule=schedule,
+        use_schedule=args.candidate_schedule,
+        schedule=schedule if args.candidate_schedule else None,
         stochastic=args.stochastic_eval,
         root_eps=args.eval_root_eps,
         tau0=args.eval_tau0,
@@ -362,14 +390,19 @@ def main():
         pairs = [None] * (args.games // 2)
         desc_prefix = "Pair"
 
-    # Play paired games
-    for opening in tqdm(
-        pairs, desc=f"Playing {len(pairs)} {desc_prefix.lower()} pairs"
-    ):
+    # Play paired games. Each game's move sequence is recorded (cheap: it's just a list of
+    # (row, col) tuples) so trajectory independence can be checked afterward - see
+    # _dedupe_move_lists().
+    moves_a, winners_a, moves_b, winners_b = [], [], [], []
+    for opening in tqdm(pairs, desc=f"Playing {len(pairs)} {desc_prefix.lower()} pairs"):
         # Game A: Candidate as black vs Baseline as white
+        hist_a: list = []
         w_a = play_one(
-            cand_black, base_white, opening=opening, stochastic=args.stochastic_eval
+            cand_black, base_white, opening=opening, stochastic=args.stochastic_eval,
+            history=hist_a,
         )
+        moves_a.append(hist_a)
+        winners_a.append(w_a)
         if w_a == 1:
             cand_black_wins += 1
         elif w_a == 2:
@@ -378,15 +411,38 @@ def main():
             draws += 1
 
         # Game B: Baseline as black vs Candidate as white (same opening, color-swapped)
+        hist_b: list = []
         w_b = play_one(
-            base_black, cand_white, opening=opening, stochastic=args.stochastic_eval
+            base_black, cand_white, opening=opening, stochastic=args.stochastic_eval,
+            history=hist_b,
         )
+        moves_b.append(hist_b)
+        winners_b.append(w_b)
         if w_b == 1:
             base_black_wins += 1
         elif w_b == 2:
             cand_white_wins += 1
         else:
             draws += 1
+
+    # Trajectory independence check: collapse to one representative per byte-identical move
+    # sequence within each color role, then recompute win/loss/draw and Wilson CI over just
+    # those representatives. Repeated games sharing a ply-0/1 outcome are the same trial played
+    # back, not independent evidence, so this is the honest effective sample size.
+    reps_a = _dedupe_move_lists(moves_a)
+    reps_b = _dedupe_move_lists(moves_b)
+    u_cand_wins = sum(1 for i in reps_a if winners_a[i] == 1) + sum(
+        1 for i in reps_b if winners_b[i] == 2
+    )
+    u_base_wins = sum(1 for i in reps_a if winners_a[i] == 2) + sum(
+        1 for i in reps_b if winners_b[i] == 1
+    )
+    u_draws = sum(1 for i in reps_a if winners_a[i] == 0) + sum(
+        1 for i in reps_b if winners_b[i] == 0
+    )
+    u_decisive = u_cand_wins + u_base_wins
+    u_wr = u_cand_wins / max(1, u_decisive)
+    u_lo, u_hi = wilson_ci(u_wr, max(1, u_decisive))
 
     # Aggregate from candidate perspective
     wins = cand_black_wins + cand_white_wins
@@ -423,7 +479,7 @@ def main():
         candidate=args.candidate,
         # Schedule flags
         baseline_schedule=args.baseline_schedule,
-        candidate_schedule=True,  # candidate always uses schedule
+        candidate_schedule=args.candidate_schedule,
         # Stochastic evaluation settings
         stochastic_eval=args.stochastic_eval,
         eval_root_eps=args.eval_root_eps if args.stochastic_eval else None,
@@ -434,6 +490,17 @@ def main():
         opening_count=len(openings) if openings else None,
         # Timing
         elapsed_sec=time.time() - t0,
+        # Trajectory independence check (not part of the stable CSV schema - see
+        # _dedupe_move_lists() docstring for why this matters)
+        unique_trajectories_cand_black=len(reps_a),
+        unique_trajectories_cand_white=len(reps_b),
+        unique_decisive=u_decisive,
+        unique_wins=u_cand_wins,
+        unique_losses=u_base_wins,
+        unique_draws=u_draws,
+        unique_winrate_decisive=u_wr,
+        unique_wilson95_lo=u_lo,
+        unique_wilson95_hi=u_hi,
     )
 
     # Save JSON result
@@ -494,12 +561,8 @@ def main():
     print("=" * 80)
 
     # Assertion: games must be even (paired requirement)
-    assert total_games % 2 == 0, (
-        f"Games must be even for paired evaluation (got {total_games})"
-    )
-    print(
-        f"✓ Paired games requirement satisfied: {total_games} total games ({len(pairs)} pairs)"
-    )
+    assert total_games % 2 == 0, f"Games must be even for paired evaluation (got {total_games})"
+    print(f"✓ Paired games requirement satisfied: {total_games} total games ({len(pairs)} pairs)")
 
     print("\n" + "-" * 80)
     print("GAME RESULTS")
@@ -511,6 +574,26 @@ def main():
     print(f"  Baseline wins:   {losses}")
     print(f"  Winrate (decisive): {wr:.4f} ({wr * 100:.2f}%)")
     print(f"  Wilson 95% CI:   [{lo:.4f}, {hi:.4f}]")
+
+    print("\n" + "-" * 80)
+    print("TRAJECTORY INDEPENDENCE CHECK")
+    print("-" * 80)
+    n_unique = len(reps_a) + len(reps_b)
+    print(
+        f"  {n_unique}/{total_games} games are genuinely distinct move sequences"
+        f" ({len(reps_a)}/{len(pairs)} as cand-black, {len(reps_b)}/{len(pairs)} as cand-white)."
+    )
+    if args.stochastic_eval and n_unique < total_games:
+        print(
+            "  Stochastic eval only randomizes plies 0-1; MCTS is deterministic after, so games"
+            " sharing that early outcome are byte-identical thereafter and are NOT independent"
+            " trials for CI purposes, even though each came from its own play_one() call."
+        )
+    print(f"  Effective decisive trials: {u_decisive} (vs. {n_decisive} nominal)")
+    print(f"  Winrate over unique trajectories: {u_wr:.4f} ({u_wr * 100:.2f}%)")
+    print(f"  Effective Wilson 95% CI:          [{u_lo:.4f}, {u_hi:.4f}]")
+    print("  (Compare against the nominal CI above - a much wider effective CI means the")
+    print("   nominal one is overstating precision; use the effective one when citing this.)")
 
     print("\n" + "-" * 80)
     print("PER-COLOR BREAKDOWN")
@@ -544,7 +627,7 @@ def main():
         f"  Schedule (c0, λ, cmin): ({args.schedule_c0}, {args.schedule_lambda}, {args.schedule_cmin})"
     )
     print(f"  Baseline uses schedule: {args.baseline_schedule}")
-    print("  Candidate uses schedule: True (always)")
+    print(f"  Candidate uses schedule: {args.candidate_schedule}")
 
     if args.stochastic_eval:
         print("\n  Stochastic Evaluation: ENABLED")
