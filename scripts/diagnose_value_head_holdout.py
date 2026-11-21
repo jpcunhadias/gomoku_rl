@@ -26,7 +26,7 @@ import torch.nn.functional as F
 from torch import nn
 
 from model.policy_value_net import PolicyValueNet
-from train.replay_buffer import ReplayBuffer
+from train.replay_buffer import ReplayBuffer, split_by_game
 
 
 def set_seeds(seed: int) -> None:
@@ -38,15 +38,13 @@ def set_seeds(seed: int) -> None:
 
 
 def split_buffer(buffer: ReplayBuffer, holdout_frac: float, seed: int):
-    samples = list(buffer.buffer)
-    rng = random.Random(seed)
-    rng.shuffle(samples)
-    n_holdout = int(len(samples) * holdout_frac)
-    holdout = samples[:n_holdout]
-    train = samples[n_holdout:]
-
-    train_buffer = ReplayBuffer(max_size=len(train))
-    train_buffer.buffer = train
+    """Hold out whole games when the buffer records them, individual positions otherwise."""
+    train_buffer, holdout, kind = split_by_game(buffer, holdout_frac, seed)
+    if kind != "game":
+        print(
+            "[WARN] this buffer has no game ids: the hold-out set shares games with the "
+            "training set, so the held-out numbers below are optimistic."
+        )
     return train_buffer, holdout
 
 

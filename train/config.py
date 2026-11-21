@@ -4,9 +4,9 @@ from types import SimpleNamespace
 
 
 def _inline_default_config() -> SimpleNamespace:
-    from configs.phaseC_c1 import get_config as _c1
+    from configs.az_reference import get_config as _reference
 
-    return _c1()
+    return _reference()
 
 
 def get_config(name: str = None) -> SimpleNamespace:

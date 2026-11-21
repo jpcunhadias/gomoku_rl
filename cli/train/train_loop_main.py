@@ -6,7 +6,7 @@ import torch
 from cli.utils import get_config_and_override
 from model.policy_value_net import PolicyValueNet
 from train.replay_buffer import ReplayBuffer
-from train.train_loop import run_training
+from train.train_loop import AlphaZeroTrainer, build_optimizer
 from utils.paths import cycle_paths, hash_config, save_config, save_json, save_meta
 from utils.seeding import set_global_seed
 
@@ -45,20 +45,7 @@ def main() -> None:
     model._init_weights()
     model.to(device)
 
-    value_params = list(model.value_conv.parameters()) + list(model.value_fc.parameters())
-    value_param_ids = {id(p) for p in value_params}
-    policy_params = [p for p in model.parameters() if id(p) not in value_param_ids]
-
-    optimizer = torch.optim.Adam(
-        [
-            {"params": policy_params, "lr": cfg.learning_rate},
-            {
-                "params": value_params,
-                "lr": cfg.learning_rate * 0.3,
-                "weight_decay": 2e-4,
-            },
-        ]
-    )
+    optimizer = build_optimizer(model, cfg)
 
     # === Load buffer (cycle-aware) ===
     buffer_path = str(paths["buffer"])
@@ -87,34 +74,42 @@ def main() -> None:
     else:
         print("[Note] No checkpoint found, starting training from scratch")
 
-    best_value_loss = float("inf")
     if resume_path:
         print(f"Loading checkpoint from: {resume_path}")
         checkpoint = torch.load(resume_path, map_location=device)
         model.load_state_dict(checkpoint["model_state_dict"])
         if "optimizer_state_dict" in checkpoint:
-            optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
-        best_value_loss = checkpoint.get("best_value_loss", float("inf"))
+            try:
+                optimizer.load_state_dict(checkpoint["optimizer_state_dict"])
+            except ValueError as e:
+                # A checkpoint from before the optimizer changed has different parameter
+                # groups. The weights are what matter; the optimizer starts fresh.
+                print(f"[Note] Optimizer state not restored ({e}); starting it fresh")
 
     # === Train ===
+    # Checkpoint selection always starts fresh: a "best" loss carried over from another
+    # cycle was measured on a different buffer and is not comparable to this one's.
     t0 = time.time()
-    best_epoch, best_val = run_training(
-        model=model,
-        optimizer=optimizer,
-        buffer=replay_buffer,
-        config=cfg,
-        config_hash=config_hash,  # Pass hash to training loop
-        best_value_loss=best_value_loss,
-        debug=True,
+    trainer = AlphaZeroTrainer(
+        model,
+        optimizer,
+        replay_buffer,
+        cfg,
+        config_hash,
+        device,
         save_paths=paths,
     )
+    best_epoch, best_val = trainer.train(debug=True)
     t1 = time.time()
 
     # --- tiny summary + meta update
     tiny_summary = {
         "cycle": args.cycle,
         "best_epoch": best_epoch,
-        "best_value_loss": best_val,
+        "best_selection_loss": best_val,
+        "best_passes": best_epoch * trainer.passes_per_epoch if best_epoch else None,
+        "holdout_kind": trainer.holdout_kind,
+        "history": trainer.history,
         "elapsed_sec": t1 - t0,
         "model_best": str(paths["model_best"]),
         "model_last": str(paths["model_last"]),

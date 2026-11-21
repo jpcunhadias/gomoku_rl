@@ -1,10 +1,15 @@
-import json
 import math
 import random
 from collections import Counter, defaultdict
+from collections.abc import Callable, Sequence
+
+import torch
 
 from train.bucketer import BucketKey, bucket_key
 
+# Draw buckets get no share: with this sampler on, drawn positions are only ever picked as
+# a fallback when another bucket runs short, so the value head sees almost no z = 0. The
+# reference config trains with uniform sampling instead (use_stratified_sampler=False).
 TARGET_MIX = {
     # WIN (sum 0.5)
     BucketKey("win", "early"): 0.125,  # 0.10 / 0.80
@@ -25,21 +30,27 @@ assert abs(sum(TARGET_MIX.values()) - 1.0) < 1e-9
 
 class StratifiedBatchSampler:
     """
-    Builds per-bucket index lists aligned to the current ReplayBuffer
-    by reading the JSONL sidecar and keeping only admitted==1 records.
-    Assumes JSONL append order for admitted matches buffer append order.
+    Builds per-bucket index lists over the current training samples.
+
+    Each sample's bucket is derived from the sample itself: the outcome from its value
+    target, the game phase from the number of stones on the board (planes 0 and 1 of the
+    state), which is the ply the position was recorded at. Labels therefore stay correct
+    however the list is ordered - seeded from another cycle, shuffled for a hold-out
+    split, or augmented (board symmetries keep the stone count).
+
+    An earlier version read labels from the self-play JSONL sidecar and matched them to
+    the buffer by position. That only held while the buffer was in pure append order,
+    which the trainer's hold-out shuffle breaks, leaving the labels at chance.
     """
 
     def __init__(
         self,
-        sidecar_jsonl: str,
-        buffer_len_fn,
+        samples_fn: Callable[[], Sequence[tuple[torch.Tensor, torch.Tensor, float]]],
         target_mix: dict[BucketKey, float],
         rng: random.Random | None = None,
         refresh_every: int = 1000,
     ) -> None:
-        self.sidecar_jsonl = sidecar_jsonl
-        self.buffer_len_fn = buffer_len_fn
+        self.samples_fn = samples_fn
         self.refresh_every = refresh_every
         self.rng = rng or random.Random(0)
 
@@ -52,31 +63,18 @@ class StratifiedBatchSampler:
         self._idx_to_bucket: dict[int, BucketKey] = {}
         self._epoch_counts: Counter = Counter()
 
-    def _load_tail_aligned(self) -> list[tuple[int, dict]]:
-        buf_len = self.buffer_len_fn()
-        self._last_buffer_len = buf_len
-
-        # Read admitted records
-        admitted: list[dict] = []
-        with open(self.sidecar_jsonl) as f:
-            for line in f:
-                try:
-                    rec = json.loads(line)
-                except Exception:
-                    continue
-                if int(rec.get("admitted", 0)) == 1:
-                    admitted.append(rec)
-
-        tail = admitted[-buf_len:] if buf_len <= len(admitted) else admitted
-        return list(enumerate(tail))  # (buffer_idx, rec)
+    @staticmethod
+    def bucket_of(state: torch.Tensor, z: float) -> BucketKey:
+        ply = int(round(float(state[0].sum() + state[1].sum())))
+        return bucket_key(ply, float(z))
 
     def refresh(self) -> None:
+        samples = self.samples_fn()
+        self._last_buffer_len = len(samples)
         self._bucket_indices.clear()
         self._idx_to_bucket.clear()
-        for idx, rec in self._load_tail_aligned():
-            z = float(rec.get("v_scalar", 0.0))
-            mn = int(rec.get("move_number", 0))
-            key = bucket_key(mn, z)
+        for idx, (state, _pi, z) in enumerate(samples):
+            key = self.bucket_of(state, z)
             self._bucket_indices[key].append(idx)
             self._idx_to_bucket[idx] = key
 
@@ -89,7 +87,7 @@ class StratifiedBatchSampler:
         return out
 
     def _ensure_fresh(self) -> None:
-        cur_len = self.buffer_len_fn()
+        cur_len = len(self.samples_fn())
         if self._calls % self.refresh_every == 0 or cur_len != self._last_buffer_len:
             self.refresh()
 

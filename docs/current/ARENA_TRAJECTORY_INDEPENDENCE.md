@@ -63,6 +63,15 @@ and in the JSON output (`unique_trajectories_cand_black/white`, `unique_wilson95
 Every future arena run will self-report its honest effective sample size — no more silent
 overstatement.
 
+## Resolved going forward (2026-11-21)
+
+The arena no longer relies on evaluation-time noise for variety. `make arena` starts each pair
+of games from a different generated opening (`game/openings.py`: 165 distinct two-stone openings
+up to board symmetry) and plays it once per colour, so games are distinct by construction and
+the reported interval is taken over opening pairs. The open question below about widening the
+stochastic-eval window is therefore moot for new runs; the finding above still applies to
+every number recorded before this date.
+
 ## Not done / open
 
 - Not rerun against the full 200-game headline batch specifically — the mechanism is now

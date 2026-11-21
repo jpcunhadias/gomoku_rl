@@ -42,6 +42,22 @@ class NeuralEvaluator:
         return action_priors, value
 
 
+class UniformEvaluator:
+    """No knowledge at all: uniform priors over legal moves and a value of zero.
+
+    Search with this evaluator only knows what it finds itself - wins and losses that fall
+    inside its tree. That makes it the natural yardstick for a trained network: same search,
+    same budget, no network.
+    """
+
+    def __call__(self, board: Any) -> tuple[list[tuple[Any, float]], float]:
+        legal_moves = board.get_legal_moves()
+        if not legal_moves:
+            return [], 0.0
+        prob = 1.0 / len(legal_moves)
+        return [(move, prob) for move in legal_moves], 0.0
+
+
 class ThreatRolloutEvaluator:
     """
     Evaluator for Pure MCTS that combines threat-based heuristics with ε-greedy rollouts.
@@ -65,7 +81,7 @@ class ThreatRolloutEvaluator:
         prior = [(move, 1.0 / len(legal_moves)) for move in legal_moves]
 
         if board.is_terminal():
-            return prior, self._terminal_value(board)
+            return prior, self._terminal_value(board, board.current_player)
 
         move_count = board.get_num_moves()
         h = self._threat_score(board)
@@ -74,9 +90,17 @@ class ThreatRolloutEvaluator:
 
         return prior, alpha * h + (1 - alpha) * r
 
-    def _terminal_value(self, board: GomokuBoard) -> float:
+    def _terminal_value(self, board: GomokuBoard, perspective: int) -> float:
+        """Result of a finished game as seen by ``perspective`` (player 1 or 2).
+
+        MCTS expects every value from the side to move at the evaluated position. This used
+        to be reported from player 1's side regardless, which is the wrong sign whenever
+        player 2 was the one to move.
+        """
         winner = board.get_winner()
-        return 1.0 if winner == 1 else -1.0 if winner == 2 else 0.0
+        if winner is None:
+            return 0.0
+        return 1.0 if winner == perspective else -1.0
 
     def _threat_score(self, board: GomokuBoard) -> float:
         """
@@ -95,8 +119,10 @@ class ThreatRolloutEvaluator:
             }
             score = 0.0
 
-            # Translate board cells to 'X', 'O', or '.'
-            symbol_map = {0: ".", player: "X", 3 - player: "O"}  # 3 - player swaps 1↔2
+            # Translate board cells to 'X' (own), 'O' (opponent) or '_' (empty). The empty
+            # symbol has to be the one the patterns above use: it used to be '.', so no
+            # pattern ever matched and this score was always zero.
+            symbol_map = {0: "_", player: "X", 3 - player: "O"}  # 3 - player swaps 1↔2
             for line in board.iter_lines():
                 s = "".join(symbol_map[cell] for cell in line)
                 for pat, w in patterns.items():
@@ -114,19 +140,21 @@ class ThreatRolloutEvaluator:
         if not legal_moves:
             return (-1, -1)
         if random.random() > self.epsilon:
-            # Choose move maximizing threat score
+            # Choose the move that leaves the mover best off. _threat_score is from the side
+            # to move, which after the move is the opponent, hence the negation.
             best_move, best_val = None, -float("inf")
             for move in legal_moves:
                 sim = board.clone()
                 sim.apply_move(*move)
-                val = self._threat_score(sim)
+                val = -self._threat_score(sim)
                 if val > best_val:
                     best_move, best_val = move, val
             return best_move if best_move is not None else (-1, -1)
         return random.choice(legal_moves)
 
     def _rollout_value(self, board: GomokuBoard) -> float:
-        """Estimate value via ε-greedy rollout playouts."""
+        """Estimate value via ε-greedy rollout playouts, from the side to move at ``board``."""
+        perspective = board.current_player
         results = []
         for _ in range(self.num_rollouts):
             sim = board.clone()
@@ -137,5 +165,5 @@ class ThreatRolloutEvaluator:
                 if move is None:
                     break
                 sim.apply_move(*move)
-            results.append(self._terminal_value(sim) if sim.is_terminal() else 0.0)
+            results.append(self._terminal_value(sim, perspective) if sim.is_terminal() else 0.0)
         return sum(results) / len(results)

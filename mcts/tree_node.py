@@ -79,7 +79,10 @@ class TreeNode:
 
         def puct_score(child: "TreeNode", move: Any) -> float:
             u = c_puct * child.P * np.sqrt(self.n_visits + 1e-8) / (1 + child.n_visits)
-            Q = child.Q
+            # child.Q is stored from the child's side-to-move perspective (the opponent of
+            # the player choosing here), so the chooser's value for this move is its negation.
+            # The RAVE statistics below are already kept from this node's own perspective.
+            Q = -child.Q
 
             if self.use_rave:
                 n_rave = self.n_rave[move]

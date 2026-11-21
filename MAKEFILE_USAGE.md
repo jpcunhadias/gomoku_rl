@@ -11,7 +11,7 @@ make help
 
 ### Training & Self-Play
 
-**Train Cycle 2** (auto-selects `phaseC_c2` config):
+**Train Cycle 2** (uses the default `az_reference` config):
 ```bash
 make train CYCLE=2
 ```
@@ -43,9 +43,22 @@ make analyze CYCLE=2
 make debug CYCLE=2
 ```
 
-**Arena evaluation** (compare models):
+**Arena evaluation** (compare two cycles over 100 colour-reversed openings):
 ```bash
 make arena CANDIDATE_CYCLE=2 BASELINE_CYCLE=1
+```
+
+**Anchor evaluation** (one cycle against the fixed opponents: random, tactical, search):
+```bash
+make anchors CYCLE=1
+```
+
+Both use each cycle's `_last` checkpoint; add `CKPT=best` to evaluate `_best` instead.
+
+**Training-length calibration** (held-out curve and anchor scores over many passes):
+```bash
+make calibrate CYCLE=1
+make calibrate CYCLE=1 ARGS="--max_passes 8 --anchor_passes 1,2,4,8 --openings 30"
 ```
 
 ### Code Quality
@@ -72,14 +85,14 @@ make clean
 
 ## Configuration
 
-The Makefile automatically selects config files based on cycle:
-- **Cycle 1**: Uses `phaseC_c1` by default
-- **Cycle 2**: Uses `phaseC_c2` by default
+Every cycle uses `az_reference` (plain AlphaZero self-play) unless told otherwise.
 
 You can override this by explicitly specifying `CONFIG`:
 ```bash
-make train CYCLE=2 CONFIG=phaseC_c1  # Use c1 config even for cycle 2
+make train CYCLE=2 CONFIG=phaseC_c2  # Use an earlier config instead
 ```
+
+Flags in `ARGS` must be fields of the selected config; an unknown flag stops the run.
 
 ## Examples
 

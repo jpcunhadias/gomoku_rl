@@ -12,6 +12,40 @@ after a break — read this file first.
 
 ## Status as of this writing
 
+**Read this paragraph before anything below it (2026-11-21).** A full review
+(`current/PROJECT_REVIEW_2026-11-21.md`) found that MCTS selection used the wrong value sign:
+it maximised each child's Q, which is stored from the opponent's point of view, so the search
+steered towards the mover's worst moves. That has been true since the first MCTS commit. It is
+now fixed (`mcts/tree_node.py`, with tactical tests in `tests/test_mcts_tactics.py`), but
+**every checkpoint, buffer, arena result, sweep point, calibration number and XAI finding
+described below was produced before the fix and is superseded until regenerated.** In the stored
+Cycle 1 vs Cycle 2 games a win-in-one was available 98 times and played 6 times, so "Cycle 2
+beat Cycle 1" recorded which agent ended up completing five while both searches tried not to —
+not playing strength. The methodology findings below (arena symmetry, deterministic replays,
+trajectory independence, held-out calibration) are properties of the tooling and still stand.
+The review's self-play and training defects are fixed too: policy targets are now the untempered
+root visit distribution (they were one-hot from ply 3), root noise is applied on every move (it
+was ply 0 only), drawn games are stored, the stratified sampler labels each sample from the
+sample itself, and config overrides that do not exist now stop the run instead of being ignored.
+`configs/az_reference.py` is a plain-AlphaZero reference config and the default for every cycle;
+the `phaseC_*` and `sweep_*` configs remain as the record of earlier runs. The arena is fixed as
+well: games start from generated openings played once per colour (distinct by construction, no
+evaluation noise needed), results are reported as a score with draws counted half and an
+interval over opening pairs, fixed anchors (`random`, `tactical`, `search`) give every model a
+reference point outside its own lineage, and `--stochastic_eval` now applies the epsilon it is
+given. Training no longer runs a fixed number of steps
+regardless of buffer size (the carried-over 15 x 60 steps would have been an estimated 20 passes
+over a 200-game buffer, now that games are about 30 plies long):
+length is set in passes over the data, a share of the *games* is held out, held-out policy and
+value loss are printed every half pass next to the same metric on training data, training
+stops when the held-out loss stalls, and positions are drawn with a random board symmetry.
+`make calibrate CYCLE=N` measures how many passes a buffer actually supports. **What remains
+is regenerating the models on the server** and seeing what the corrected pipeline actually
+learns — nothing below this paragraph has been re-measured yet. A first look, from four small
+local runs (`current/TRAINING_LENGTH_CALIBRATION.md`): the pipeline runs cleanly through two
+cycles and the network clearly adds to search, but the value head learns little at this scale,
+whatever its training length or design.
+
 **The arena confound is fixed, and the rerun is complete (2026-08-31).** `scripts/arena.py`
 used to hard-code the candidate to always get a c_puct search-time exploration bonus that the
 baseline never got, regardless of which model was actually being tested — and the model under
@@ -155,12 +189,19 @@ CIs overstate precision. Not closed — see that doc's "Next steps."
 - `debug/check_mcts_target_entropy.py --buffer <path>` — per-ply MCTS target entropy, not just
   a pooled number. Use this over eyeballing self-play debug logs; the per-ply breakdown has
   caught real, otherwise-invisible effects (see the sweep doc).
+- `make calibrate CYCLE=N` — trains a throwaway model on the cycle's buffer for many passes
+  and prints, per half pass, held-out loss, the same metric on training data, their gap, and
+  (at 1, 2, 4, 8, 16 passes) the score against the `search` and `tactical` anchors. This is how
+  `train_passes` should be chosen. Trust the anchor column over the loss columns.
 - `scripts/diagnose_value_head_holdout.py [--quick]` — proper train/held-out split calibration
-  check; `--quick` for routine use, full mode (default) for one-off investigations comparing
+  check (by game, for buffers that record game ids); `--quick` for routine use, full mode (default) for one-off investigations comparing
   training configs.
-- `make arena CANDIDATE_CYCLE=X BASELINE_CYCLE=Y ARGS="--games N --sims S"` — runs with
-  `--stochastic_eval` by default now. Every run also reports a "TRAJECTORY INDEPENDENCE CHECK":
-  since MCTS is deterministic after ply 1, games sharing a ply-0/1 outcome are byte-identical
-  and not independent trials — the printed/JSON `unique_*` fields give the honest effective
-  sample size and Wilson CI alongside the nominal ones (see `current/XAI_LAYER.md` for how this
-  was found).
+- `make arena CANDIDATE_CYCLE=X BASELINE_CYCLE=Y` — 100 generated openings, each played once
+  per colour, 400 sims. Cite the printed **score** (draws count half) and its interval over
+  opening pairs; the run ends with a verdict depending on whether that interval excludes 50%.
+  The "TRAJECTORY INDEPENDENCE CHECK" is still printed and should now read N/N distinct. The
+  result JSON keeps every game's move list (`game_records`). The older noise-based protocol is
+  still available (`--openings 0 --stochastic_eval --games N`) for reproducing past numbers.
+- `make anchors CYCLE=N` — the cycle's model against `random`, `tactical` and `search` (same
+  MCTS and budget, no network). Run this for every cycle: a model that does not beat `search`
+  has a network that adds nothing, and one that loses to `tactical` is missing one-ply tactics.

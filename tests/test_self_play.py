@@ -10,6 +10,9 @@ from train.replay_buffer import ReplayBuffer
 from train.self_play import SelfPlayRunner
 
 config = get_config()
+# The runner takes its per-move simulation count from the config, not from the MCTS objects
+# built below. Keep it small: these tests check data shape and termination, not play quality.
+config.sim_budget = {"early": 30, "mid": 30, "late": 30}
 
 
 def test_self_play_game_populates_buffer(tmp_path):

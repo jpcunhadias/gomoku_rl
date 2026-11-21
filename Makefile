@@ -5,23 +5,23 @@
 # Default cycle to run. Override from CLI: make train CYCLE=2
 CYCLE ?= 1
 
-# Default config file. Override from CLI: make train CONFIG=phaseC_c2
-# Maps cycle numbers to default configs
-ifeq ($(CYCLE),2)
-  CONFIG ?= phaseC_c2
-else ifeq ($(CYCLE),1)
-  CONFIG ?= phaseC_c1
-else
-  CONFIG ?= phaseC_c1
-endif
+# Default config file: the plain-AlphaZero reference config, for every cycle.
+# Override from CLI: make train CYCLE=2 CONFIG=phaseC_c2
+CONFIG ?= az_reference
 
 # Default cycles for arena comparison. Override from CLI.
 CANDIDATE_CYCLE ?= $(CYCLE)
 BASELINE_CYCLE ?= $(shell expr $(CYCLE) - 1)
 
+# Which checkpoint of a cycle gets evaluated: "last" (the default) is the one the next
+# cycle's self-play continues from, so the arena measures the model that actually generates
+# data. "best" is the lowest held-out value loss, kept for comparison: make arena CKPT=best
+CKPT ?= last
+
 # Paths derived from cycle numbers
-CANDIDATE_MODEL := checkpoints/models/c1_cycle$(CANDIDATE_CYCLE)_best.pth
-BASELINE_MODEL := checkpoints/models/c1_cycle$(BASELINE_CYCLE)_best.pth
+CANDIDATE_MODEL := checkpoints/models/c1_cycle$(CANDIDATE_CYCLE)_$(CKPT).pth
+BASELINE_MODEL := checkpoints/models/c1_cycle$(BASELINE_CYCLE)_$(CKPT).pth
+CYCLE_MODEL := checkpoints/models/c1_cycle$(CYCLE)_$(CKPT).pth
 CYCLE_BUFFER := checkpoints/buffers/replay_c1_cycle$(CYCLE).pkl
 CYCLE_MODEL_LAST := checkpoints/models/c1_cycle$(CYCLE)_last.pth
 
@@ -37,7 +37,7 @@ PREV_MODEL_LAST := checkpoints/models/c1_cycle$(PREV_CYCLE)_last.pth
 ARGS ?=
 
 .PHONY: help lint lint-fix format format-all clean all \
-        self-play train analyze debug arena test
+        self-play train analyze debug arena anchors calibrate test
 
 # Set PYTHONPATH to current directory (project root)
 export PYTHONPATH := $(shell pwd)
@@ -47,13 +47,15 @@ help:
 	@echo "Available commands:"
 	@echo ""
 	@echo "  Self-Play & Training:"
-	@echo "    make self-play [CYCLE=N] [CONFIG=phaseC_c2]"
-	@echo "    make train [CYCLE=N] [CONFIG=phaseC_c2] [ARGS=\"--learning_rate 0.001\"]"
+	@echo "    make self-play [CYCLE=N] [CONFIG=az_reference]"
+	@echo "    make train [CYCLE=N] [CONFIG=az_reference] [ARGS=\"--learning_rate 0.001\"]"
 	@echo ""
 	@echo "  Analysis & Evaluation:"
 	@echo "    make analyze [CYCLE=N]"
 	@echo "    make debug [CYCLE=N]"
-	@echo "    make arena [CANDIDATE_CYCLE=N] [BASELINE_CYCLE=M]"
+	@echo "    make arena [CANDIDATE_CYCLE=N] [BASELINE_CYCLE=M]   # two cycles, 100 paired openings"
+	@echo "    make anchors [CYCLE=N]                              # one cycle vs random / tactical / search"
+	@echo "    make calibrate [CYCLE=N]                            # how many training passes this buffer supports"
 	@echo ""
 	@echo "  Code Quality:"
 	@echo "    make test           # Run the test suite (uv run pytest)"
@@ -63,8 +65,8 @@ help:
 	@echo "    make clean          # Clean checkpoints and logs"
 	@echo ""
 	@echo "Examples:"
-	@echo "  make train CYCLE=2                    # Train cycle 2 with auto-selected config"
-	@echo "  make train CYCLE=2 CONFIG=phaseC_c2    # Train cycle 2 with explicit config"
+	@echo "  make train CYCLE=2                    # Train cycle 2 with the reference config"
+	@echo "  make train CYCLE=2 CONFIG=phaseC_c2    # Train cycle 2 with an explicit config"
 	@echo "  make self-play CYCLE=2                 # Run self-play for cycle 2"
 	@echo "  make analyze CYCLE=2                   # Analyze cycle 2 self-play data"
 
@@ -98,15 +100,41 @@ debug:
 	  echo "[debug] Skipping held-out calibration check: no previous-cycle checkpoint at $(PREV_MODEL_LAST)"; \
 	fi
 
+# Both targets start every pair of games from a different generated opening and play it
+# once per colour, so the games are distinct without any evaluation-time noise.
 arena:
 	@echo "Comparing CANDIDATE=$(CANDIDATE_MODEL) vs BASELINE=$(BASELINE_MODEL)"
 	PYTHONPATH=. uv run python scripts/arena.py \
 	  --baseline $(BASELINE_MODEL) \
 	  --candidate $(CANDIDATE_MODEL) \
-	  --games 200 --sims 800 --seed 42 \
-	  --stochastic_eval \
+	  --openings 100 --sims 400 --seed 42 \
 	  --out checkpoints/arena/arena_c$(CANDIDATE_CYCLE)_vs_c$(BASELINE_CYCLE).json \
 	  --cycle $(CANDIDATE_CYCLE) \
+	  $(ARGS)
+
+# A cycle's model against the fixed, checkpoint-free opponents. "search" is the same MCTS and
+# budget with no network, so beating it is what shows the network is contributing anything.
+anchors:
+	@for anchor in random tactical search; do \
+	  echo "=== CYCLE $(CYCLE) ($(CYCLE_MODEL)) vs $$anchor ==="; \
+	  PYTHONPATH=. uv run python scripts/arena.py \
+	    --baseline $$anchor \
+	    --candidate $(CYCLE_MODEL) \
+	    --openings 50 --sims 400 --seed 42 \
+	    --out checkpoints/arena/arena_c$(CYCLE)_vs_$$anchor.json \
+	    --cycle $(CYCLE) \
+	    $(ARGS) || exit 1; \
+	done
+
+# Trains a throwaway model on a cycle's buffer for a long time, with early stopping off,
+# recording held-out loss every half pass and the anchor score at 1, 2, 4, 8 and 16 passes.
+# Starts from the previous cycle's weights when they exist, as real training would. Does not
+# touch the cycle's own checkpoints.
+calibrate:
+	PYTHONPATH=. uv run python scripts/calibrate_training_length.py \
+	  --buffer $(CYCLE_BUFFER) \
+	  $(if $(wildcard $(PREV_MODEL_LAST)),--init_checkpoint $(PREV_MODEL_LAST),) \
+	  --out checkpoints/calibration/c$(CYCLE)/training_length.json \
 	  $(ARGS)
 
 test:

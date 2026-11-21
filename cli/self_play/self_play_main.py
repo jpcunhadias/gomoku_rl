@@ -20,18 +20,22 @@ def main() -> None:
 
     print(
         "[SP config]",
-        "uniform_root_p=",
-        cfg.sp_uniform_root_p,
-        "block_opening_repeats=",
-        cfg.sp_block_opening_repeats,
-        "opening_memory_size=",
-        cfg.opening_memory_size,
-        "restart_cap_fraction=",
-        cfg.restart_cap_fraction,
-        "dirichlet_epsilon_root=",
-        cfg.dirichlet_epsilon_root,
+        "tau_early=",
+        getattr(cfg, "tau_early", None),
+        "tau_cutoff_plies=",
+        getattr(cfg, "tau_cutoff_plies", None),
         "tau_early_plies=",
         getattr(cfg, "tau_early_plies", None),
+        "dirichlet_epsilon_root=",
+        getattr(cfg, "dirichlet_epsilon_root", None),
+        "dirichlet_epsilon=",
+        getattr(cfg, "dirichlet_epsilon", None),
+        "use_diversity_manager=",
+        getattr(cfg, "use_diversity_manager", False),
+        "uniform_root_p=",
+        getattr(cfg, "sp_uniform_root_p", None),
+        "block_opening_repeats=",
+        getattr(cfg, "sp_block_opening_repeats", None),
     )
 
     run_selfplay_pipeline(

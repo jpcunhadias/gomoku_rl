@@ -36,9 +36,48 @@ class RandomPlayer:
     def __repr__(self) -> str:
         return f"RandomPlayer({self.player_id})"
 
-    def get_action(self, board: GomokuBoard) -> tuple[int, int]:
-        """Return a randomly chosen legal move."""
+    def get_action(self, board: GomokuBoard, **_search_options) -> tuple[int, int]:
+        """Return a randomly chosen legal move.
+
+        Search options (``return_probs``, ``root_noise``) are accepted and ignored so this
+        player can stand in wherever an MCTS player is expected.
+        """
         legal_moves = board.get_legal_moves()
+        return random.choice(legal_moves)
+
+
+class TacticalPlayer:
+    """One-ply tactics and nothing else: win if possible, otherwise block, otherwise random.
+
+    A fixed yardstick for evaluation. Anything that searches should beat it, and a player
+    whose search has the value sign wrong loses to it badly, which is the point of having it.
+    """
+
+    def __init__(self, player_id: int = 0, name: str = "Tactical") -> None:
+        self.player_id = player_id
+        self.name = name
+
+    def __repr__(self) -> str:
+        return f"TacticalPlayer({self.player_id})"
+
+    @staticmethod
+    def _completes_a_line(board: GomokuBoard, move: tuple[int, int], player: int) -> bool:
+        trial = board.clone()
+        trial.current_player = player
+        trial.apply_move(*move)
+        return trial.check_win()[0]
+
+    def get_action(self, board: GomokuBoard, **_search_options) -> tuple[int, int]:
+        legal_moves = board.get_legal_moves()
+        me = board.current_player
+        opponent = 2 if me == 1 else 1
+
+        wins = [m for m in legal_moves if self._completes_a_line(board, m, me)]
+        if wins:
+            return random.choice(wins)
+        blocks = [m for m in legal_moves if self._completes_a_line(board, m, opponent)]
+        if blocks:
+            return random.choice(blocks)
         return random.choice(legal_moves)
 
 

@@ -13,6 +13,10 @@ or the code. It is kept up to date; this README is not the place for project sta
 
 ## Results
 
+**Superseded (2026-11-21):** the numbers below were produced while MCTS selection used the wrong
+value sign, so they do not measure playing strength. The bug is fixed and the models need
+regenerating; see [`docs/current/PROJECT_REVIEW_2026-11-21.md`](docs/current/PROJECT_REVIEW_2026-11-21.md).
+
 Cycle 2 never lost to Cycle 1: 199 wins, 0 losses, 1 draw over 200 arena games at 800
 simulations per move. Exploration noise only randomizes the first two plies, so those games
 reduce to a handful of distinct trajectories; read this as the direction of the result, not a
@@ -72,31 +76,73 @@ core loop for a cycle `N`:
 ```bash
 make self-play CYCLE=N [CONFIG=<name>]     # generate self-play games into a buffer
 make train CYCLE=N [CONFIG=<name>]         # train on that buffer
+make calibrate CYCLE=N                     # optional: how many training passes the buffer supports
 make debug CYCLE=N                         # value/policy head checks + held-out calibration
+make anchors CYCLE=N                       # the model vs. fixed opponents (random, tactical, search)
 make arena CANDIDATE_CYCLE=N BASELINE_CYCLE=M   # compare two cycles' trained models
 ```
 
-`CONFIG` defaults by cycle number (see the `ifeq` block at the top of the `Makefile`); pass it
-explicitly for anything other than the two default configs. Override any config field at the
-command line:
+`CONFIG` defaults to `az_reference` for every cycle; pass it explicitly to run anything else.
+Override any field of the selected config at the command line (a flag the config does not have
+is an error, not ignored):
 
 ```bash
 make train CYCLE=2 ARGS="--learning_rate 0.0005"
 make self-play CYCLE=2 ARGS="--num_self_play_games 300"
-make arena CANDIDATE_CYCLE=2 BASELINE_CYCLE=1 ARGS="--games 100 --sims 400"
+make arena CANDIDATE_CYCLE=2 BASELINE_CYCLE=1 ARGS="--openings 150 --sims 800"
 ```
 
-`make arena` runs with `--stochastic_eval` by default (real independent games, not one
-deterministic game replayed N times — see `docs/README.md` for why that distinction matters).
+### How training length is set
+
+A cycle has few independent value labels (one outcome per game), so a network shown the same
+games often enough memorises them. Training is therefore sized to the data, not to a step count:
+
+- `train_passes` bounds how many times each training position is drawn on average, whatever
+  the buffer size, so two runs with different amounts of data reuse it equally.
+- A share of the **games** (not positions) is held out. After every half pass the trainer
+  prints held-out policy and value loss next to the same metric on training data; their
+  difference is the generalisation gap.
+- Training stops when the held-out loss has not improved for a few intervals, and the saved
+  `_last` checkpoint is the best one, not the final weights.
+- Every drawn position gets a random board symmetry (all eight), and weight decay applies to
+  the whole network.
+
+`make calibrate CYCLE=N` measures what a buffer supports: it trains a throwaway model for many
+passes with early stopping off and records the held-out curve plus the score against the
+anchors at several pass counts. Use it to choose `train_passes` rather than guessing.
+
+### How evaluation works
+
+Two deterministic players starting from the empty board produce one game per colour however
+often it is replayed, so `make arena` and `make anchors` start each pair of games from a
+different generated two-stone opening and play it once with each colour assignment. The games
+are distinct by construction and an opening's built-in advantage cancels inside its pair.
+
+The number to cite is the **score**: wins plus half the draws, over all games, with a 95%
+interval computed over opening pairs (the pair is the independent unit, not the game). A run
+ends with a verdict — `candidate stronger`, `baseline stronger` or `not separated` — depending
+on whether that interval excludes 50%. Every game's move list is saved in the result JSON.
+
+`make anchors` plays a model against three opponents that need no checkpoint: `random`,
+`tactical` (wins if it can, blocks an immediate loss, otherwise random) and `search` (the same
+MCTS and simulation budget with no network). Beating `search` is what shows the network adds
+anything to search alone; these also give every cycle a reference point outside its own
+lineage. Both targets evaluate a cycle's `_last` checkpoint — the one the next cycle's
+self-play continues from — unless `CKPT=best` is passed.
 
 ## Configuration files
 
 Each file in `configs/` is a self-contained training config (a `get_config()` returning a
 `SimpleNamespace`) — self-play parameters, training hyperparameters, and MCTS/exploration
-settings (`c_puct`, temperature schedule, Dirichlet noise). `phaseC_c1.py`/`phaseC_c2.py` are
-the two real training cycles; `sweep_*.py` are parameter-sweep points, each varying exactly one
-setting from a documented baseline (see `docs/current/` for the active sweep's design). New
-sweep points or configs should follow that same one-file-per-config, one-change-at-a-time pattern.
+settings (`c_puct`, move-sampling temperature, Dirichlet noise).
+
+- `az_reference.py` — plain AlphaZero self-play with nothing project-specific on top; the
+  default, and the baseline any variation should be compared against.
+- `phaseC_c1.py`, `phaseC_c2.py`, `sweep_*.py` — the configs behind the earlier (superseded)
+  cycles and the tau/Dirichlet sweep, kept as a record. Several of their fields are no longer
+  read, and their documented behaviour predates the fixes described in `docs/README.md`.
+
+New variations should follow the one-file-per-config, one-change-from-the-reference pattern.
 
 ## Code quality
 
@@ -121,7 +167,7 @@ Server-only, gitignored:
 
 - `checkpoints/models/c1_cycle{N}_{best,last}.pth`
 - `checkpoints/buffers/replay_c1_cycle{N}.pkl`
-- `checkpoints/arena/arena_c{X}_vs_c{Y}.json`
+- `checkpoints/arena/arena_c{X}_vs_c{Y}.json`, `arena_c{X}_vs_{random,tactical,search}.json`
 - `logs/` — training logs and JSONL game records
 
 ## License

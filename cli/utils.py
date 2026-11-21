@@ -5,7 +5,13 @@ from train.config import get_config
 
 
 def get_config_and_override(description: str) -> SimpleNamespace:
-    base_cfg = get_config()
+    # Resolve --config first, so the override flags below are generated from the config that
+    # is actually going to run. Building them from the default config meant a field that only
+    # the selected config had could not be overridden, and the attempt was silently ignored.
+    pre = argparse.ArgumentParser(add_help=False)
+    pre.add_argument("--config", type=str, default=None)
+    pre_args, _ = pre.parse_known_args()
+    base_cfg = get_config(pre_args.config) if pre_args.config else get_config()
 
     ap = argparse.ArgumentParser(description=description)
     ap.add_argument("--cycle", type=int, required=True, help="Experiment cycle id (int)")
@@ -13,7 +19,7 @@ def get_config_and_override(description: str) -> SimpleNamespace:
         "--config",
         type=str,
         default=None,
-        help="Name of the config file to use (e.g., 'phaseC_c1')",
+        help="Name of the config file to use (e.g., 'az_reference')",
     )
 
     # Dynamically add arguments for each parameter in the base config
@@ -48,10 +54,11 @@ def get_config_and_override(description: str) -> SimpleNamespace:
                 help=f"Override {key} (default: {value})",
             )
 
-    args, _ = ap.parse_known_args()
+    # Strict on purpose: an override that is misspelled, or not a field of the selected
+    # config, must stop the run rather than be dropped and leave the defaults in effect.
+    args = ap.parse_args()
 
-    # Load the specified config if provided, otherwise use the default
-    cfg = get_config(args.config) if args.config else base_cfg
+    cfg = base_cfg
     overrides = {}
 
     # Apply overrides from CLI arguments

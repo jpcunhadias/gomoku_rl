@@ -48,6 +48,7 @@ class SelfPlayRunner:
         diversity_manager: DiversityManager | None = None,
         config: SimpleNamespace | None = None,
         logger_path: str | None = None,
+        first_game_index: int = 0,
     ) -> None:
         self.player1 = player1
         self.player2 = player2
@@ -58,6 +59,10 @@ class SelfPlayRunner:
         self.div_manager = diversity_manager
         self.config = config
         self.recent_open5_keys = deque(maxlen=200)
+        # Every stored sample is tagged with the game it came from, as (cycle, game index),
+        # so training can hold out whole games.
+        self.cycle = int(getattr(config, "cycle", 0)) if config is not None else 0
+        self.next_game_index = first_game_index
 
         # Counters for opening variety strategies
         self.games_played_in_batch = 0
@@ -124,7 +129,13 @@ class SelfPlayRunner:
                         f"[τ dbg] ply={move_number} τ={getattr(current_player, 'temperature', None)}"
                     )
 
-                root_noise = move_number == 0
+                # Root noise on every move, as in AlphaZero. Whether any is actually added is
+                # still up to the player's add_dirichlet_noise flag.
+                root_noise = True
+                # MCTSPlayer picks its epsilon from its *own* move counter, so each player's
+                # first move (plies 0 and 1) uses dirichlet_epsilon_root. Remember which one
+                # applies here so the per-move log records the value actually used.
+                first_move_of_player = getattr(current_player, "move_number", 0) == 0
 
                 if move_number == 0 and force_uniform_root:
                     original_temp = current_player.temperature
@@ -146,7 +157,7 @@ class SelfPlayRunner:
 
                 board_size = board.board_size
                 pi_arr = np.zeros((board_size, board_size), dtype=np.float32)
-                for move, prob in visit_probs.items():
+                for move, prob in self._policy_target(current_player, visit_probs).items():
                     r, c = move if isinstance(move, tuple) else board.index_to_move(move)
                     pi_arr[r, c] = prob
                 pi = torch.from_numpy(pi_arr)
@@ -177,7 +188,7 @@ class SelfPlayRunner:
                     # Log the actual epsilon used (root epsilon at move 0, else regular)
                     eps_eff = (
                         current_player.dirichlet_epsilon_root
-                        if move_number == 0
+                        if first_move_of_player
                         else current_player.dirichlet_epsilon
                     )
 
@@ -327,8 +338,24 @@ class SelfPlayRunner:
             if self.augment_fn:
                 accepted = self.augment_fn(accepted)
 
-            self.buffer.add(accepted)
+            self.buffer.add(accepted, game_id=(self.cycle, self.next_game_index))
+            self.next_game_index += 1
             return len(accepted)
+
+    @staticmethod
+    def _policy_target(player, sampling_probs: dict) -> dict:
+        """Training target for the policy head: the root visit distribution, untempered.
+
+        ``sampling_probs`` is what the move was drawn from, i.e. visit counts raised to
+        1/tau. Storing that as the target made it a function of the sampling temperature,
+        and exactly one-hot wherever tau was 0. The target should be the search's own
+        visit distribution; temperature only decides how the move is picked from it.
+        """
+        counts = getattr(player.mcts, "last_root_visit_counts", None) or {}
+        total = sum(counts.values())
+        if total <= 0:
+            return sampling_probs
+        return {move: n / total for move, n in counts.items()}
 
     def _phase_for_move(self, move_number: int) -> str:
         # Use config.phase_cutoffs if available; fall back to simple bands
@@ -419,6 +446,39 @@ def create_players(
     return player1, player2
 
 
+def build_diversity_manager(config: Any) -> DiversityManager | None:
+    """Admission control for self-play samples. Off unless the config asks for it.
+
+    The default targets give every draw bucket a quota of zero, so with the manager on,
+    drawn games contribute nothing and the value head never sees z = 0. With it off every
+    position of every game is stored, which is the reference behaviour.
+    """
+    if not getattr(config, "use_diversity_manager", False):
+        return None
+    return DiversityManager(DiversityManager.default_targets(window_size=config.replay_buffer_size))
+
+
+def insertion_augment_fn(config: Any):
+    """Augmentation applied once when a game is stored. Off unless the config asks for it.
+
+    Positions are stored as played, and the trainer applies a fresh random board symmetry
+    every time it draws one. Transforming at storage fixed each position in a single
+    orientation for the whole of training.
+    """
+    return augment_data if getattr(config, "augment_at_insertion", False) else None
+
+
+def next_game_index(buffer: ReplayBuffer, cycle: int) -> int:
+    """First unused game index for ``cycle``, so re-running self-play into an existing
+    buffer continues the numbering instead of reusing ids."""
+    used = [
+        gid[1]
+        for gid in buffer.get_game_ids()
+        if isinstance(gid, tuple) and len(gid) == 2 and gid[0] == cycle
+    ]
+    return max(used) + 1 if used else 0
+
+
 def run_selfplay_pipeline(
     config: Any, load_checkpoint: bool = False
 ) -> tuple[PolicyValueNet, ReplayBuffer]:
@@ -468,7 +528,7 @@ def run_selfplay_pipeline(
             tail_n = min(seed_count, len(prev))
 
             buffer = ReplayBuffer(max_size=config.replay_buffer_size)
-            buffer.add(prev.buffer[-tail_n:])
+            buffer.add(prev.buffer[-tail_n:], game_ids=prev.get_game_ids()[-tail_n:])
 
             # Shuffle the newly seeded buffer
             logging.info(f"Shuffling buffer with {len(buffer)} seeded samples.")
@@ -496,19 +556,18 @@ def run_selfplay_pipeline(
             logging.info("No previous cycle buffer found. Initializing new ReplayBuffer.")
             buffer = ReplayBuffer(max_size=config.replay_buffer_size)
 
-    diversity_manager = DiversityManager(
-        DiversityManager.default_targets(window_size=config.replay_buffer_size)
-    )
+    diversity_manager = build_diversity_manager(config)
 
     runner = SelfPlayRunner(
         player1=player1,
         player2=player2,
         buffer=buffer,
-        augment_fn=augment_data,
+        augment_fn=insertion_augment_fn(config),
         verbose=False,
         diversity_manager=diversity_manager,
         config=config,
         logger_path=str(paths["sp_log"]),
+        first_game_index=next_game_index(buffer, cycle),
     )
 
     len_before = len(buffer)
@@ -523,9 +582,9 @@ def run_selfplay_pipeline(
     t1 = time.time()
     logging.info(f"Self-play of {config.num_self_play_games} games took {t1 - t0:.1f}s")
 
-    counts = diversity_manager.snapshot_counts()
-    logging.info(f"Diversity manager snapshot counts: {counts}")
-    logging.debug(counts)
+    if diversity_manager is not None:
+        counts = diversity_manager.snapshot_counts()
+        logging.info(f"Diversity manager snapshot counts: {counts}")
 
     buffer.save(str(paths["buffer"]))
     logging.info(f"[cycle] Replay buffer snapshot → {paths['buffer']}")

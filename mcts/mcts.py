@@ -43,6 +43,9 @@ class MCTS:
             self.root.parent = None
         else:
             self.root = TreeNode(use_rave=self.use_rave)
+        # The root is a different node now, so its priors have not been noised yet. Without
+        # this, noise could only ever be applied at the first root of a game.
+        self._root_noise_applied = False
 
     def set_simulation_budget(self, n: int) -> None:
         self.n_simulations = int(n)

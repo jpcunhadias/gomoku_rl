@@ -51,6 +51,46 @@ TRANSFORMS: list[tuple] = [
 ]
 
 
+# ---------------------------------------------------------------------------
+# The full symmetry group of the square board: four rotations, each with and
+# without a reflection. TRANSFORMS above is six of these plus an implicit
+# identity, and is missing the anti-diagonal reflection.
+# ---------------------------------------------------------------------------
+N_SYMMETRIES = 8
+
+
+def apply_symmetry(
+    state: torch.Tensor, policy: torch.Tensor, index: int
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply board symmetry ``index`` (0-7, 0 is the identity) to a state and its policy.
+
+    The same spatial operation is applied to both, so the policy target keeps pointing at
+    the same stones.
+    """
+    if not 0 <= index < N_SYMMETRIES:
+        raise ValueError(f"symmetry index must be in 0..{N_SYMMETRIES - 1}, got {index}")
+    rotations, reflect = index % 4, index >= 4
+    if reflect:
+        state = torch.flip(state, dims=[2])
+        policy = torch.flip(policy, dims=[1])
+    if rotations:
+        state = torch.rot90(state, k=rotations, dims=[1, 2])
+        policy = torch.rot90(policy, k=rotations, dims=[0, 1])
+    return state, policy
+
+
+def random_symmetry(
+    state: torch.Tensor, policy: torch.Tensor, rng: random.Random | None = None
+) -> tuple[torch.Tensor, torch.Tensor]:
+    """Apply one of the eight board symmetries, chosen uniformly.
+
+    Meant to be called every time a sample is drawn for training, so a position is seen in
+    a different orientation on each pass instead of in one orientation fixed at storage.
+    """
+    index = (rng or random).randrange(N_SYMMETRIES)
+    return apply_symmetry(state, policy, index)
+
+
 def apply_random_transform(
     state: torch.Tensor, policy: torch.Tensor
 ) -> tuple[torch.Tensor, torch.Tensor]:

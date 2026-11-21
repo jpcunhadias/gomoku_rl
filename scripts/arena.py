@@ -11,8 +11,9 @@ import torch
 from tqdm import tqdm
 
 from game.gomoku import GomokuBoard
-from game.player import DirichletAlphaMode, MCTSPlayer
-from mcts.evaluators import NeuralEvaluator
+from game.openings import sample_openings
+from game.player import DirichletAlphaMode, MCTSPlayer, RandomPlayer, TacticalPlayer
+from mcts.evaluators import NeuralEvaluator, UniformEvaluator
 from mcts.mcts import MCTS
 from model.policy_value_net import PolicyValueNet
 from utils.seeding import set_global_seed
@@ -90,6 +91,102 @@ def load_player(
     return player
 
 
+# Fixed opponents that need no checkpoint. Any trained model can be measured against them, so
+# its strength has a reference point outside the chain of models it was trained from.
+ANCHORS = ("random", "tactical", "search")
+
+
+def build_anchor(kind, sims, name=None):
+    """A checkpoint-free player.
+
+    random   - uniformly random legal moves
+    tactical - wins if it can, blocks an immediate loss, otherwise random
+    search   - the same MCTS and budget as a model player, with no network behind it
+               (uniform priors, value 0): what search alone achieves
+    """
+    if kind == "random":
+        return RandomPlayer(0)
+    if kind == "tactical":
+        return TacticalPlayer(name=name or "Tactical")
+    if kind == "search":
+        mcts = MCTS(
+            evaluator_fn=UniformEvaluator(),
+            c_puct=1.5,
+            n_simulations=sims,
+            use_rave=False,
+            c_puct_schedule={"enabled": False},
+        )
+        return MCTSPlayer(mcts, temperature=0.0, add_dirichlet_noise=False, name=name or "Search")
+    raise ValueError(f"Unknown anchor {kind!r}; expected one of {ANCHORS}")
+
+
+def build_player(spec, device, sims, name, **load_kwargs):
+    """A player from ``spec``: an anchor name (see ANCHORS) or a checkpoint path."""
+    if spec in ANCHORS:
+        return build_anchor(spec, sims, name=name)
+    return load_player(spec, device, sims, name=name, **load_kwargs)
+
+
+def candidate_score(winner, candidate_color):
+    """1 for a candidate win, 0.5 for a draw, 0 for a loss. ``winner`` is 0, 1 or 2."""
+    if winner == 0:
+        return 0.5
+    return 1.0 if winner == candidate_color else 0.0
+
+
+def bootstrap_ci(pair_scores, n_boot=10_000, seed=0, level=0.95):
+    """Percentile bootstrap interval for the mean pair score, resampling whole pairs.
+
+    The two games of a pair share an opening, so the pair is the independent unit; resampling
+    single games would understate the spread. Collapses to zero width when every pair has
+    the same score, which is why the conservative interval below is reported alongside it.
+    """
+    scores = np.asarray(pair_scores, dtype=np.float64)
+    if scores.size == 0:
+        return (float("nan"), float("nan"))
+    rng = np.random.default_rng(seed)
+    idx = rng.integers(0, scores.size, size=(n_boot, scores.size))
+    means = scores[idx].mean(axis=1)
+    tail = (1.0 - level) / 2.0
+    return (float(np.quantile(means, tail)), float(np.quantile(means, 1.0 - tail)))
+
+
+def play_match(candidate, baseline, openings, stochastic=False):
+    """Play every opening twice, once with each colour assignment, and score the candidate.
+
+    Returns a dict with the score (draws count half), the conservative 95% interval over
+    pairs, win/loss/draw counts and the per-pair scores. ``openings`` may contain ``None``
+    for a game from the empty board.
+    """
+    pair_scores = []
+    wins = losses = draws = 0
+    for opening in openings:
+        w_a = play_one(candidate, baseline, opening=opening, stochastic=stochastic)
+        w_b = play_one(baseline, candidate, opening=opening, stochastic=stochastic)
+        for winner, color in ((w_a, 1), (w_b, 2)):
+            if winner == 0:
+                draws += 1
+            elif winner == color:
+                wins += 1
+            else:
+                losses += 1
+        pair_scores.append((candidate_score(w_a, 1) + candidate_score(w_b, 2)) / 2.0)
+
+    n_pairs = len(pair_scores)
+    score = float(np.mean(pair_scores)) if pair_scores else float("nan")
+    lo, hi = wilson_ci(score, max(1, n_pairs))
+    return dict(
+        score=score,
+        score_ci95_lo=float(lo),
+        score_ci95_hi=float(hi),
+        pairs=n_pairs,
+        wins=wins,
+        losses=losses,
+        draws=draws,
+        pair_scores=pair_scores,
+    )
+
+
 def _dedupe_move_lists(move_lists):
     """Return the indices of the first occurrence of each byte-identical move sequence.
 
@@ -114,7 +211,11 @@ def wilson_ci(p, n, z=1.96):
     denom = 1 + (z * z) / n
     center = (p + (z * z) / (2 * n)) / denom
     half = z * np.sqrt((p * (1 - p) / n) + (z * z) / (4 * n * n)) / denom
-    return (center - half, center + half)
+    # The interval always contains p and lies in [0, 1]; at p = 0 or 1 the exact bound is p
+    # itself and floating-point rounding can land a hair on the wrong side of it.
+    lo = max(0.0, min(center - half, p))
+    hi = min(1.0, max(center + half, p))
+    return (lo, hi)
 
 
 def _normalize_opening(op):
@@ -130,13 +231,21 @@ def _normalize_opening(op):
     return out
 
 
+def _sync_trees(p_black, p_white, move):
+    """Advance each player's search tree past ``move``; players without a tree are skipped."""
+    for player in (p_black, p_white):
+        mcts = getattr(player, "mcts", None)
+        if mcts is not None and hasattr(mcts, "update_with_move"):
+            mcts.update_with_move(move)
+
+
 def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
     """
     Play a single game between p_black and p_white with optional opening and stochastic eval.
 
     Args:
-        p_black: Black player (MCTSPlayer)
-        p_white: White player (MCTSPlayer)
+        p_black: Black player (an MCTSPlayer or one of the anchor players)
+        p_white: White player (same)
         opening: Optional list of (row, col) moves to apply before starting
         stochastic: If True, apply stochastic evaluation (temperature and root noise)
         history: If a list is passed, every move actually played (opening moves included) is
@@ -168,11 +277,7 @@ def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
             board.apply_move(r, c)
             if history is not None:
                 history.append((r, c))
-            # Update both trees
-            if hasattr(p_black.mcts, "update_with_move"):
-                p_black.mcts.update_with_move((r, c))
-            if hasattr(p_white.mcts, "update_with_move"):
-                p_white.mcts.update_with_move((r, c))
+            _sync_trees(p_black, p_white, (r, c))
 
     move_no = 0
     while not board.is_terminal():
@@ -180,22 +285,28 @@ def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
 
         # Stochastic eval: small τ in first plies and root-only Dirichlet one time
         root_noise = False
-        original_dirichlet = None
-        original_epsilon = None
+        saved_noise_settings = {}
 
         if stochastic:
             if move_no == 0:
                 if hasattr(p, "set_temperature"):
                     p.set_temperature(getattr(p, "_arena_tau0", 0.0))
                 root_noise = True
-                # Temporarily enable Dirichlet noise for root (with safety guards)
-                if getattr(p, "_arena_root_eps", 0.0) > 0.0:
-                    original_dirichlet = getattr(p, "add_dirichlet_noise", None)
-                    original_epsilon = getattr(p, "dirichlet_epsilon", None)
-                    if original_dirichlet is not None:
-                        p.add_dirichlet_noise = True
-                    if original_epsilon is not None:
-                        p.dirichlet_epsilon = p._arena_root_eps
+                # Temporarily enable Dirichlet noise for this one move. MCTSPlayer reads
+                # dirichlet_epsilon_root on its own first move and dirichlet_epsilon after,
+                # so both are set: setting only the latter left the player's default root
+                # epsilon (0.30) in effect instead of the requested one.
+                root_eps = getattr(p, "_arena_root_eps", 0.0)
+                if root_eps > 0.0 and hasattr(p, "add_dirichlet_noise"):
+                    for field in (
+                        "add_dirichlet_noise",
+                        "dirichlet_epsilon",
+                        "dirichlet_epsilon_root",
+                    ):
+                        saved_noise_settings[field] = getattr(p, field)
+                    p.add_dirichlet_noise = True
+                    p.dirichlet_epsilon = root_eps
+                    p.dirichlet_epsilon_root = root_eps
             elif move_no == 1:
                 if hasattr(p, "set_temperature"):
                     p.set_temperature(getattr(p, "_arena_tau1", 0.0))
@@ -209,12 +320,9 @@ def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
             root_noise=root_noise,
         )
 
-        # Restore original Dirichlet settings after root move (with safety guards)
-        if stochastic and move_no == 0 and root_noise:
-            if original_dirichlet is not None:
-                p.add_dirichlet_noise = original_dirichlet
-            if original_epsilon is not None:
-                p.dirichlet_epsilon = original_epsilon
+        # Restore the player's own noise settings after that move
+        for field, value in saved_noise_settings.items():
+            setattr(p, field, value)
 
         if not isinstance(action, tuple):
             action = board.index_to_move(action)
@@ -223,10 +331,7 @@ def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
         if history is not None:
             history.append((int(action[0]), int(action[1])))
 
-        if hasattr(p_black.mcts, "update_with_move"):
-            p_black.mcts.update_with_move(action)
-        if hasattr(p_white.mcts, "update_with_move"):
-            p_white.mcts.update_with_move(action)
+        _sync_trees(p_black, p_white, action)
 
         move_no += 1
 
@@ -237,13 +342,33 @@ def play_one(p_black, p_white, opening=None, stochastic=False, *, history=None):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--cycle", type=int, default=-1, help="Experiment cycle id for logging")
-    ap.add_argument("--baseline", required=True)
-    ap.add_argument("--candidate", required=True)
+    ap.add_argument(
+        "--baseline",
+        required=True,
+        help=f"Checkpoint path, or one of the fixed anchors: {', '.join(ANCHORS)}",
+    )
+    ap.add_argument(
+        "--candidate",
+        required=True,
+        help=f"Checkpoint path, or one of the fixed anchors: {', '.join(ANCHORS)}",
+    )
+    ap.add_argument(
+        "--openings",
+        type=int,
+        default=100,
+        help="Number of distinct openings to play, each once per colour assignment "
+        "(so 2x this many games). Openings are generated and sampled from --seed. "
+        "0 starts every game from the empty board, where deterministic players only "
+        "ever produce one game per colour - use --games and --stochastic_eval then.",
+    )
+    ap.add_argument(
+        "--opening_plies", type=int, default=2, help="Stones placed by each generated opening"
+    )
     ap.add_argument(
         "--games",
         type=int,
         default=200,
-        help="Number of games (must be even for paired matches)",
+        help="Number of games when no openings are used (must be even for paired matches)",
     )
     ap.add_argument("--sims", type=int, default=800)
     ap.add_argument("--seed", type=int, default=42)
@@ -283,7 +408,7 @@ def main():
         "--opening_set",
         type=str,
         default=None,
-        help="Path to JSON/JSONL file with opening positions",
+        help="Path to JSON/JSONL file with opening positions (used instead of --openings)",
     )
     args = ap.parse_args()
 
@@ -320,57 +445,41 @@ def main():
         opening_rng = random.Random(args.seed)
         opening_rng.shuffle(openings)
         print(f"Shuffled openings using seed {args.seed}")
+    elif args.openings > 0:
+        openings = sample_openings(args.openings, seed=args.seed, plies=args.opening_plies)
+        print(
+            f"Generated {len(openings)} distinct {args.opening_plies}-ply openings "
+            f"from seed {args.seed}"
+        )
+    elif not args.stochastic_eval:
+        print(
+            "WARNING: no openings and no --stochastic_eval. Deterministic players will play "
+            "the same game every time, so this run has at most 2 distinct games."
+        )
 
     # Build four players: both sides get the same c_puct schedule setting by default
-    # (both off), so a win reflects the trained weights, not an asymmetric search-time bonus
-    base_black = load_player(
-        args.baseline,
-        device,
-        args.sims,
-        use_schedule=args.baseline_schedule,
-        schedule=schedule if args.baseline_schedule else None,
-        stochastic=args.stochastic_eval,
-        root_eps=args.eval_root_eps,
-        tau0=args.eval_tau0,
-        tau1=args.eval_tau1,
-        name="Baseline",
-    )
-    base_white = load_player(
-        args.baseline,
-        device,
-        args.sims,
-        use_schedule=args.baseline_schedule,
-        schedule=schedule if args.baseline_schedule else None,
-        stochastic=args.stochastic_eval,
-        root_eps=args.eval_root_eps,
-        tau0=args.eval_tau0,
-        tau1=args.eval_tau1,
-        name="Baseline",
-    )
-    cand_black = load_player(
-        args.candidate,
-        device,
-        args.sims,
-        use_schedule=args.candidate_schedule,
-        schedule=schedule if args.candidate_schedule else None,
-        stochastic=args.stochastic_eval,
-        root_eps=args.eval_root_eps,
-        tau0=args.eval_tau0,
-        tau1=args.eval_tau1,
-        name="Candidate",
-    )
-    cand_white = load_player(
-        args.candidate,
-        device,
-        args.sims,
-        use_schedule=args.candidate_schedule,
-        schedule=schedule if args.candidate_schedule else None,
-        stochastic=args.stochastic_eval,
-        root_eps=args.eval_root_eps,
-        tau0=args.eval_tau0,
-        tau1=args.eval_tau1,
-        name="Candidate",
-    )
+    # (both off), so a win reflects the trained weights, not an asymmetric search-time bonus.
+    # Either side may be a fixed anchor instead of a checkpoint; anchors ignore these options.
+    def make(spec, use_schedule, name):
+        if spec in ANCHORS:
+            return build_player(spec, device, args.sims, name)
+        return build_player(
+            spec,
+            device,
+            args.sims,
+            name,
+            use_schedule=use_schedule,
+            schedule=schedule if use_schedule else None,
+            stochastic=args.stochastic_eval,
+            root_eps=args.eval_root_eps,
+            tau0=args.eval_tau0,
+            tau1=args.eval_tau1,
+        )
+
+    base_black = make(args.baseline, args.baseline_schedule, "Baseline")
+    base_white = make(args.baseline, args.baseline_schedule, "Baseline")
+    cand_black = make(args.candidate, args.candidate_schedule, "Candidate")
+    cand_white = make(args.candidate, args.candidate_schedule, "Candidate")
 
     # Track detailed per-color outcomes
     cand_black_wins = 0
@@ -398,7 +507,10 @@ def main():
         # Game A: Candidate as black vs Baseline as white
         hist_a: list = []
         w_a = play_one(
-            cand_black, base_white, opening=opening, stochastic=args.stochastic_eval,
+            cand_black,
+            base_white,
+            opening=opening,
+            stochastic=args.stochastic_eval,
             history=hist_a,
         )
         moves_a.append(hist_a)
@@ -413,7 +525,10 @@ def main():
         # Game B: Baseline as black vs Candidate as white (same opening, color-swapped)
         hist_b: list = []
         w_b = play_one(
-            base_black, cand_white, opening=opening, stochastic=args.stochastic_eval,
+            base_black,
+            cand_white,
+            opening=opening,
+            stochastic=args.stochastic_eval,
             history=hist_b,
         )
         moves_b.append(hist_b)
@@ -444,6 +559,39 @@ def main():
     u_wr = u_cand_wins / max(1, u_decisive)
     u_lo, u_hi = wilson_ci(u_wr, max(1, u_decisive))
 
+    # Score with draws counted as half a point, and its uncertainty taken over pairs: the two
+    # games of a pair share an opening, so the pair - not the game - is the independent unit.
+    pair_scores = [
+        (candidate_score(w_a, 1) + candidate_score(w_b, 2)) / 2.0
+        for w_a, w_b in zip(winners_a, winners_b, strict=True)
+    ]
+    n_pairs = len(pair_scores)
+    score = float(np.mean(pair_scores)) if pair_scores else float("nan")
+    boot_lo, boot_hi = bootstrap_ci(pair_scores, seed=args.seed)
+    # Conservative interval: a pair score lies in [0, 1], so its variance is at most that of
+    # a coin with the same mean. Unlike the bootstrap it stays honest at 0% and 100%.
+    cons_lo, cons_hi = wilson_ci(score, max(1, n_pairs))
+    if cons_lo > 0.5:
+        verdict = "candidate stronger"
+    elif cons_hi < 0.5:
+        verdict = "baseline stronger"
+    else:
+        verdict = "not separated"
+
+    game_records = []
+    for i, opening in enumerate(pairs):
+        opening_moves = [list(m) for m in _normalize_opening(opening)] if opening else []
+        for color, moves, winner in ((1, moves_a[i], winners_a[i]), (2, moves_b[i], winners_b[i])):
+            game_records.append(
+                dict(
+                    pair=i,
+                    opening=opening_moves,
+                    candidate_color=color,
+                    winner=int(winner),
+                    moves=[list(m) for m in moves],
+                )
+            )
+
     # Aggregate from candidate perspective
     wins = cand_black_wins + cand_white_wins
     losses = base_black_wins + base_white_wins
@@ -465,6 +613,14 @@ def main():
         winrate_decisive=wr,
         wilson95_lo=lo,
         wilson95_hi=hi,
+        # Headline result: draws count half, uncertainty over pairs
+        score=score,
+        pairs=n_pairs,
+        score_ci95_lo=cons_lo,
+        score_ci95_hi=cons_hi,
+        score_bootstrap95_lo=boot_lo,
+        score_bootstrap95_hi=boot_hi,
+        verdict=verdict,
         # Per-color breakdown
         cand_black_wins=cand_black_wins,
         cand_white_wins=cand_white_wins,
@@ -501,6 +657,9 @@ def main():
         unique_winrate_decisive=u_wr,
         unique_wilson95_lo=u_lo,
         unique_wilson95_hi=u_hi,
+        # Every game, replayable from its move list (not part of the CSV either)
+        opening_plies=args.opening_plies if (openings and not args.opening_set) else None,
+        game_records=game_records,
     )
 
     # Save JSON result
@@ -573,7 +732,15 @@ def main():
     print(f"  Candidate wins:  {wins}")
     print(f"  Baseline wins:   {losses}")
     print(f"  Winrate (decisive): {wr:.4f} ({wr * 100:.2f}%)")
-    print(f"  Wilson 95% CI:   [{lo:.4f}, {hi:.4f}]")
+    print(f"  Wilson 95% CI:   [{lo:.4f}, {hi:.4f}]  (decisive games only, games as trials)")
+
+    print("\n" + "-" * 80)
+    print("SCORE (draws count half; this is the number to cite)")
+    print("-" * 80)
+    print(f"  Candidate score:        {score:.4f} over {n_pairs} colour-reversed pairs")
+    print(f"  95% interval (pairs):   [{cons_lo:.4f}, {cons_hi:.4f}]  conservative")
+    print(f"  95% bootstrap (pairs):  [{boot_lo:.4f}, {boot_hi:.4f}]")
+    print(f"  Verdict:                {verdict}")
 
     print("\n" + "-" * 80)
     print("TRAJECTORY INDEPENDENCE CHECK")
@@ -640,6 +807,8 @@ def main():
     if args.opening_set:
         print(f"\n  Opening set:     {args.opening_set}")
         print(f"  Openings loaded: {len(openings) if openings is not None else 0}")
+    elif openings:
+        print(f"\n  Openings:        {len(openings)} generated, {args.opening_plies} plies each")
     else:
         print("\n  Opening set:     None (playing from empty board)")
 
@@ -654,9 +823,9 @@ def main():
     print("ARENA EVALUATION COMPLETE")
     print("=" * 80)
 
-    # Print JSON summary to stdout
+    # Print JSON summary to stdout (per-game records are in the file, not echoed here)
     print("\nJSON Summary:")
-    print(json.dumps(out, indent=2))
+    print(json.dumps({k: v for k, v in out.items() if k != "game_records"}, indent=2))
 
 
 if __name__ == "__main__":
