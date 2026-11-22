@@ -10,9 +10,42 @@ after a break — read this file first.
 - **`current/`** — active documentation for whatever's in progress right now
 - **`archive/`** — closed-out investigations and completed cycles, kept for reference
 
-## Status as of this writing
+## Status (2026-11-22)
 
-**Read this paragraph before anything below it (2026-11-21).** A full review
+**Where the project stands**
+
+- The pipeline was audited and corrected on 2026-11-21 (next section), then run from scratch:
+  3 seeds, 8 cycles of 400 self-play games each, at 400 simulations
+  (`current/BASELINE_RUN.md`). This is the baseline everything else is compared against.
+- **Every cycle improves on the one before it, in all three seeds.** In a full round robin the
+  later cycle is clearly stronger in 27 of 28 pairings per seed and never weaker, with no
+  circular results. The final models beat their own first cycle, the tactical bot and search
+  without a network 100% of the time.
+- **All 24 models sit on one rating scale** (random 0, search-only 89, tactical bot 246):
+  the final models rate 1496, 1784 and 1737. Two seeds are level; one is 250 to 300 points
+  behind, having stalled around its fourth cycle. Strength was still rising at cycle 8.
+- **The value head learns to read the position from about the fourth cycle on** (it orders
+  same-colour positions correctly about three times in four on games it never trained on), but
+  it is overconfident. For the first three cycles it is at chance or worse.
+- Nothing recorded before 2026-11-21 measures playing strength; see below.
+
+**What is planned**
+
+1. Find out whether the value head's overconfidence costs strength (a search-time test, no
+   retraining).
+2. Test one change at a time against the baseline, several seeds each, starting with tactical
+   input planes (`current/NEXT_IMPROVEMENTS_LITERATURE.md`).
+3. Longer runs once the configuration is settled: eight cycles is not a plateau.
+
+**Tools added along the way**: `make anchors`, `make calibrate`, `scripts/run_baseline_seed.sh`
+and `scripts/run_matches.sh` (runs), `scripts/summarise_matches.py` (tables and ratings),
+`scripts/value_report.py` (value head), `scripts/learning_curve.py`, and
+`--self_play_workers N` for self-play on several cores.
+
+## How the pipeline was corrected (2026-11-21)
+
+**Everything from here down to "Workflow" describes work done before or during the correction.**
+A full review
 (`current/PROJECT_REVIEW_2026-11-21.md`) found that MCTS selection used the wrong value sign:
 it maximised each child's Q, which is stored from the opponent's point of view, so the search
 steered towards the mover's worst moves. That has been true since the first MCTS commit. It is
@@ -39,12 +72,11 @@ over a 200-game buffer, now that games are about 30 plies long):
 length is set in passes over the data, a share of the *games* is held out, held-out policy and
 value loss are printed every half pass next to the same metric on training data, training
 stops when the held-out loss stalls, and positions are drawn with a random board symmetry.
-`make calibrate CYCLE=N` measures how many passes a buffer actually supports. **What remains
-is regenerating the models on the server** and seeing what the corrected pipeline actually
-learns — nothing below this paragraph has been re-measured yet. A first look, from four small
-local runs (`current/TRAINING_LENGTH_CALIBRATION.md`): the pipeline runs cleanly through two
-cycles and the network clearly adds to search, but the value head learns little at this scale,
-whatever its training length or design.
+`make calibrate CYCLE=N` measures how many passes a buffer actually supports. The models were
+then regenerated on the server (status above). Four small local runs made on the way
+(`current/TRAINING_LENGTH_CALIBRATION.md`) concluded that the value head learns little; the
+baseline run showed that was a matter of scale and of a measure that colour alone could
+satisfy.
 
 **The arena confound is fixed, and the rerun is complete (2026-08-31).** `scripts/arena.py`
 used to hard-code the candidate to always get a c_puct search-time exploration bonus that the

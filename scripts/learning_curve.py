@@ -38,6 +38,7 @@ from scripts.calibrate_training_length import score_against_anchors
 from train.config import get_config
 from train.replay_buffer import ReplayBuffer
 from train.train_loop import POLICY_WEIGHT, VALUE_WEIGHT, AlphaZeroTrainer, build_optimizer
+from train.value_metrics import value_report
 from utils.seeding import set_global_seed
 
 # (label, first distance, one past the last distance), distance 0 being a game's last position
@@ -84,6 +85,11 @@ def evaluate_on_games(model, games, device, n_boot=2000, seed=0):
         black_to_move = states[:, 0].sum(dim=(1, 2)) == states[:, 1].sum(dim=(1, 2))
         black_result = torch.where(black_to_move, z, -z)[z != 0]
         black_share = float((black_result > 0).float().mean()) if black_result.numel() else None
+        # Measures that knowing the colour cannot satisfy, and that count draws.
+        game_index = np.repeat(np.arange(len(games)), [len(game) for game in games])
+        beyond_colour = value_report(
+            value.cpu().numpy(), z.cpu().numpy(), black_to_move.cpu().numpy(), game_index, seed=seed
+        )
     if was_training:
         model.train()
 
@@ -120,8 +126,26 @@ def evaluate_on_games(model, games, device, n_boot=2000, seed=0):
         "value_sign_acc_lo": lo,
         "value_sign_acc_hi": hi,
         "colour_baseline": None if black_share is None else max(black_share, 1 - black_share),
+        "value_skill": beyond_colour["skill"],
+        "value_skill_lo": beyond_colour["skill_lo"],
+        "value_skill_hi": beyond_colour["skill_hi"],
+        "value_concordance": beyond_colour["concordance"],
+        "value_concordance_lo": beyond_colour["concordance_lo"],
+        "value_concordance_hi": beyond_colour["concordance_hi"],
+        "draw_share": beyond_colour["draw_share"],
         "by_distance": by_distance,
     }
+
+
+def interval(evaluation, key, digits=2):
+    """'0.61 [0.55,0.67]' for a measure and its bounds, or '-' when it is undefined."""
+    point = evaluation[key]
+    if point is None:
+        return "-"
+    lo, hi = evaluation[f"{key}_lo"], evaluation[f"{key}_hi"]
+    if lo is None or hi is None:
+        return f"{point:.{digits}f}"
+    return f"{point:.{digits}f} [{lo:.{digits}f},{hi:.{digits}f}]"
 
 
 def print_by_distance(title, evaluation):
@@ -210,8 +234,10 @@ def main():
         reference = evaluate_on_games(ref_model, holdout_games, device, seed=args.seed)
         print(
             f"[curve] reference model {args.reference_checkpoint} on the held-out games: "
-            f"value {reference['value']:.4f}, winner picked {reference['value_sign_acc']:.2f} "
-            f"[{reference['value_sign_acc_lo']:.2f}, {reference['value_sign_acc_hi']:.2f}], "
+            f"value {reference['value']:.4f}, "
+            f"winner picked {interval(reference, 'value_sign_acc')}, "
+            f"skill over colour {interval(reference, 'value_skill')}, "
+            f"concordance {interval(reference, 'value_concordance')}, "
             f"policy {reference['policy']:.4f}"
         )
         print_by_distance("Reference model, value head by distance from the end:", reference)
@@ -267,8 +293,8 @@ def main():
             curve.append(row)
             print(
                 f"  [{record['passes']:5.2f} passes] held-out: value {held['value']:.4f}, "
-                f"sign {held['value_sign_acc']:.2f} "
-                f"[{held['value_sign_acc_lo']:.2f}, {held['value_sign_acc_hi']:.2f}], "
+                f"skill {interval(held, 'value_skill')}, "
+                f"concordance {interval(held, 'value_concordance')}, "
                 f"policy {held['policy']:.4f} | training: value {train['value']:.4f}, "
                 f"sign {train['value_sign_acc']:.2f}"
             )
@@ -289,7 +315,7 @@ def main():
 
     header = (
         f"{'games':>6} {'positions':>9} {'best at':>8} {'h.value':>8} {'sign right [95%]':>20} "
-        f"{'h.policy':>9} {'train sign':>10}"
+        f"{'skill [95%]':>20} {'concordance [95%]':>20} {'h.policy':>9} {'train sign':>10}"
     )
     for anchor in anchors:
         header += f" {'vs ' + anchor:>18}"
@@ -297,13 +323,11 @@ def main():
     print("-" * len(header))
     for entry in results:
         held, train = entry["best"]["holdout"], entry["best"]["train"]
-        sign = (
-            f"{held['value_sign_acc']:.2f} "
-            f"[{held['value_sign_acc_lo']:.2f},{held['value_sign_acc_hi']:.2f}]"
-        )
         line = (
             f"{entry['games']:6d} {entry['positions']:9d} {entry['best']['passes']:7.2f}p "
-            f"{held['value']:8.4f} {sign:>20} {held['policy']:9.4f} {train['value_sign_acc']:10.2f}"
+            f"{held['value']:8.4f} {interval(held, 'value_sign_acc'):>20} "
+            f"{interval(held, 'value_skill'):>20} {interval(held, 'value_concordance'):>20} "
+            f"{held['policy']:9.4f} {train['value_sign_acc']:10.2f}"
         )
         for anchor in anchors:
             res = entry["anchors"][anchor]
@@ -311,6 +335,10 @@ def main():
             line += f" {cell:>18}"
         print(line)
     print("\n(held-out value loss 0.5 = always predicting zero; sign right 0.50 = coin flip)")
+    print(
+        "skill: 0 = no better than knowing the colour to move, 1 = perfect, below 0 = worse. "
+        "concordance: 0.50 = cannot order two same-colour positions by result, 1.00 = always can."
+    )
     if results and results[-1]["best"]["holdout"]["colour_baseline"] is not None:
         print(
             "Always backing the colour that wins more often in the held-out games would score "

@@ -364,3 +364,5 @@ def test_learning_curve_scores_every_size_on_the_same_held_out_games(tmp_path, m
         assert held["by_distance"]["7-12 plies from the end"]["n"] == 20
         assert sum(cell["n"] for cell in held["by_distance"].values()) == 80
         assert 0.5 <= held["colour_baseline"] <= 1.0
+        assert 0.0 <= held["value_concordance"] <= 1.0
+        assert held["value_skill"] <= 1.0 and held["draw_share"] == 0.0

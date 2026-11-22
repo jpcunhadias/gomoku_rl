@@ -1,7 +1,9 @@
 import json
 import logging
+import multiprocessing
 import os
 import random
+import sys
 import time
 from collections import deque
 from collections.abc import Callable
@@ -10,7 +12,7 @@ from typing import Any
 
 import numpy as np
 import torch
-from tqdm import trange
+from tqdm import tqdm, trange
 
 from game import encoder
 from game.gomoku import GomokuBoard
@@ -479,6 +481,166 @@ def next_game_index(buffer: ReplayBuffer, cycle: int) -> int:
     return max(used) + 1 if used else 0
 
 
+# ---------------------------------------------------------------------------
+# Parallel self-play
+#
+# Games are independent of one another, so they can be played by several processes at once.
+# The games are cut into chunks; each chunk gets its own random seed, derived from the
+# config seed, the cycle and the chunk's position, and is played start to finish by one
+# worker. Which worker plays which chunk does not matter, so the result depends on the seed
+# and the chunk size but NOT on how many workers there are: 2 workers and 12 workers produce
+# the same buffer, only sooner. It is a different set of games from a single-process run
+# with the same seed, which draws all its randomness from one stream.
+#
+# One thread per worker on purpose. With one position per network call, extra threads inside
+# a process buy very little, so a core is better spent on another game.
+# ---------------------------------------------------------------------------
+_WORKER: dict[str, Any] = {}
+
+
+def _selfplay_worker_init(config_dict: dict, state_dict: dict) -> None:
+    """Runs once in each worker process: build the model and keep it for every chunk.
+
+    The weights come from the parent, not from a file or a fresh initialisation, so every
+    worker searches with exactly the same network - including on a cold start, where each
+    process would otherwise draw its own random one.
+    """
+    torch.set_num_threads(1)
+    logging.disable(logging.CRITICAL)  # the per-move debug lines of every worker at once
+    sys.stdout = open(os.devnull, "w")  # play_game prints per-move debug lines as well
+    config = SimpleNamespace(**config_dict)
+    model = PolicyValueNet(board_size=8)
+    model.load_state_dict(state_dict)
+    _WORKER["config"] = config
+    _WORKER["evaluator"] = NeuralEvaluator(model, "cpu")
+
+
+def _selfplay_chunk(task: tuple) -> tuple:
+    """Play one chunk of games and hand back its samples, game ids and counters."""
+    chunk_index, first_game_index, n_games, seed, shard_path = task
+    random.seed(seed)
+    np.random.seed(seed % (2**32))
+    torch.manual_seed(seed)
+
+    config = _WORKER["config"]
+    player1, player2 = create_players(
+        _WORKER["evaluator"], n_simulations=config.self_play_num_simulations, config=config
+    )
+    buffer = ReplayBuffer(max_size=10**9)
+    runner = SelfPlayRunner(
+        player1=player1,
+        player2=player2,
+        buffer=buffer,
+        augment_fn=insertion_augment_fn(config),
+        verbose=False,
+        diversity_manager=None,
+        config=config,
+        logger_path=shard_path,
+        first_game_index=first_game_index,
+    )
+    for _ in range(n_games):
+        runner.play_game()
+    counters = dict(
+        uniform_root_used=runner.uniform_root_used,
+        opening_restarts=runner.opening_restarts,
+        opening_guard_disabled=int(runner.opening_guard_disabled),
+    )
+    return chunk_index, buffer.buffer, buffer.get_game_ids(), counters
+
+
+def plan_chunks(n_games: int, chunk_games: int, first_game_index: int, seed: int, cycle: int):
+    """(first game index, number of games, seed) for each chunk, in order.
+
+    The seed of a chunk depends on where its games sit in the cycle, so playing more games
+    into an existing buffer later continues with fresh seeds instead of repeating the first.
+    """
+    chunk_games = max(1, int(chunk_games))
+    starts = range(first_game_index, first_game_index + n_games, chunk_games)
+    plan = []
+    for start in starts:
+        size = min(chunk_games, first_game_index + n_games - start)
+        chunk_seed = int(
+            np.random.SeedSequence([int(seed), int(cycle), start]).generate_state(1)[0]
+        )
+        plan.append((start, size, chunk_seed))
+    return plan
+
+
+def play_games_in_parallel(
+    config: Any,
+    state_dict: dict,
+    buffer: ReplayBuffer,
+    n_games: int,
+    first_game_index: int,
+    log_path: str,
+    workers: int,
+) -> dict:
+    """Play ``n_games`` across ``workers`` processes and add them to ``buffer`` in game order.
+
+    ``state_dict`` is the network every worker plays with.
+
+    Per-move records are written by each chunk to its own file and appended to ``log_path``
+    in game order at the end. Returns the opening-variety counters summed over chunks.
+    """
+    if getattr(config, "use_diversity_manager", False):
+        raise ValueError(
+            "use_diversity_manager cannot be combined with self_play_workers > 1: its quotas "
+            "are filled in the order games arrive, which separate workers do not share."
+        )
+    cycle = int(getattr(config, "cycle", 0))
+    plan = plan_chunks(
+        n_games,
+        getattr(config, "self_play_chunk_games", 10),
+        first_game_index,
+        getattr(config, "seed", 0),
+        cycle,
+    )
+    tasks = [
+        (index, start, size, seed, f"{log_path}.chunk{index:05d}")
+        for index, (start, size, seed) in enumerate(plan)
+    ]
+
+    # Spawned children read these when they import torch, before any pool code runs.
+    thread_env = {"OMP_NUM_THREADS": "1", "MKL_NUM_THREADS": "1"}
+    saved_env = {key: os.environ.get(key) for key in thread_env}
+    os.environ.update(thread_env)
+    results: dict[int, tuple] = {}
+    try:
+        context = multiprocessing.get_context("spawn")
+        with context.Pool(
+            processes=min(workers, len(tasks)),
+            initializer=_selfplay_worker_init,
+            initargs=(vars(config), {k: v.detach().cpu() for k, v in state_dict.items()}),
+        ) as pool:
+            progress = tqdm(total=n_games, desc=f"Self-play games ({workers} workers)")
+            for chunk_index, samples, game_ids, counters in pool.imap_unordered(
+                _selfplay_chunk, tasks
+            ):
+                results[chunk_index] = (samples, game_ids, counters)
+                progress.update(tasks[chunk_index][2])
+            progress.close()
+    finally:
+        for key, value in saved_env.items():
+            if value is None:
+                os.environ.pop(key, None)
+            else:
+                os.environ[key] = value
+
+    totals = dict(uniform_root_used=0, opening_restarts=0, opening_guard_disabled=0)
+    with open(log_path, "a") as log:
+        for index in range(len(tasks)):
+            samples, game_ids, counters = results[index]
+            buffer.add(samples, game_ids=game_ids)
+            for key in totals:
+                totals[key] += counters[key]
+            shard = tasks[index][4]
+            if os.path.exists(shard):
+                with open(shard) as f:
+                    log.write(f.read())
+                os.remove(shard)
+    return totals
+
+
 def run_selfplay_pipeline(
     config: Any, load_checkpoint: bool = False
 ) -> tuple[PolicyValueNet, ReplayBuffer]:
@@ -558,26 +720,40 @@ def run_selfplay_pipeline(
 
     diversity_manager = build_diversity_manager(config)
 
-    runner = SelfPlayRunner(
-        player1=player1,
-        player2=player2,
-        buffer=buffer,
-        augment_fn=insertion_augment_fn(config),
-        verbose=False,
-        diversity_manager=diversity_manager,
-        config=config,
-        logger_path=str(paths["sp_log"]),
-        first_game_index=next_game_index(buffer, cycle),
-    )
-
-    len_before = len(buffer)
-    added_total = 0
-    for _i in trange(config.num_self_play_games, desc="Self-play games"):
-        added_total += runner.play_game()
-    len_after = len(buffer)
-    logging.debug(
-        f"[DEBUG] before={len_before}  added≈{added_total}  after={len_after}  delta={len_after - len_before}"
-    )
+    workers = int(getattr(config, "self_play_workers", 1))
+    if workers > 1:
+        # Several processes, one thread each. See "Parallel self-play" above.
+        logging.info(f"Playing {config.num_self_play_games} games with {workers} workers.")
+        variety = play_games_in_parallel(
+            config,
+            model.state_dict(),
+            buffer,
+            n_games=config.num_self_play_games,
+            first_game_index=next_game_index(buffer, cycle),
+            log_path=str(paths["sp_log"]),
+            workers=workers,
+        )
+        variety["opening_memory_size"] = None  # each chunk keeps its own, none survives
+    else:
+        runner = SelfPlayRunner(
+            player1=player1,
+            player2=player2,
+            buffer=buffer,
+            augment_fn=insertion_augment_fn(config),
+            verbose=False,
+            diversity_manager=diversity_manager,
+            config=config,
+            logger_path=str(paths["sp_log"]),
+            first_game_index=next_game_index(buffer, cycle),
+        )
+        for _i in trange(config.num_self_play_games, desc="Self-play games"):
+            runner.play_game()
+        variety = dict(
+            uniform_root_used=runner.uniform_root_used,
+            opening_restarts=runner.opening_restarts,
+            opening_guard_disabled=int(runner.opening_guard_disabled),
+            opening_memory_size=len(runner.recent_open5_keys),
+        )
     logging.info(f"Buffer filled with {len(buffer)} samples.")
     t1 = time.time()
     logging.info(f"Self-play of {config.num_self_play_games} games took {t1 - t0:.1f}s")
@@ -607,14 +783,14 @@ def run_selfplay_pipeline(
             a_max=getattr(config, "dirichlet_alpha_max", None),
         ),
         "c_puct_schedule": getattr(config, "c_puct_schedule", {"enabled": False}),
+        "workers": workers,
+        "chunk_games": getattr(config, "self_play_chunk_games", 10) if workers > 1 else None,
         "opening_variety": dict(
-            uniform_root_used=runner.uniform_root_used,
-            opening_restarts=runner.opening_restarts,
-            opening_memory_size=len(runner.recent_open5_keys),
+            uniform_root_used=variety["uniform_root_used"],
+            opening_restarts=variety["opening_restarts"],
+            opening_memory_size=variety["opening_memory_size"],
             uniform_root_p=getattr(config, "sp_uniform_root_p", 0.1),
-            opening_guard_disabled_due_to_high_restart_rate=1
-            if runner.opening_guard_disabled
-            else 0,
+            opening_guard_disabled_due_to_high_restart_rate=variety["opening_guard_disabled"],
         ),
     }
 

@@ -6,24 +6,33 @@ parameter-sweep methodology and calibration/evaluation tooling built around it.
 
 ## Status
 
-This is a research project, not a finished package, and it is paused until the winter break
-(the remaining work needs the GPU server). For what's actually been done,
+This is a research project, not a finished package. For what's actually been done,
 found, and is still open — read **[`docs/README.md`](docs/README.md) first**, before this file
 or the code. It is kept up to date; this README is not the place for project status.
 
 ## Results
 
-**Superseded (2026-11-21):** the numbers below were produced while MCTS selection used the wrong
-value sign, so they do not measure playing strength. The bug is fixed and the models need
-regenerating; see [`docs/current/PROJECT_REVIEW_2026-11-21.md`](docs/current/PROJECT_REVIEW_2026-11-21.md).
+After a full audit and correction of the pipeline (2026-11-21), a from-scratch run of 3 seeds
+x 8 cycles x 400 self-play games at 400 simulations per move gives:
 
-Cycle 2 never lost to Cycle 1: 199 wins, 0 losses, 1 draw over 200 arena games at 800
-simulations per move. Exploration noise only randomizes the first two plies, so those games
-reduce to a handful of distinct trajectories; read this as the direction of the result, not a
-precise win rate. Auditing my own arena found two confounds (only the candidate got the c_puct
-schedule bonus, and an earlier run was fully deterministic); fixing them reversed 3 of the 4
-parameter-sweep conclusions. Details: [`docs/README.md`](docs/README.md) and
-[`docs/current/SWEEP_TAU_DIRICHLET.md`](docs/current/SWEEP_TAU_DIRICHLET.md).
+- **Each cycle beats the one before it, in every seed.** In a round robin of all cycles the
+  later one is clearly stronger in 27 of 28 pairings per seed and never weaker. The final
+  models never lose to their first cycle, to a one-ply tactical bot, or to the same search
+  without a network.
+- **One rating scale for all 24 models** (random player 0, search without a network 89,
+  tactical bot 246): the final models rate 1496, 1784 and 1737. Seeds differ: two are level
+  and one is 250 to 300 points behind.
+- **The value head learns to read positions from about the fourth cycle**, and is
+  overconfident.
+
+Matches start from distinct generated openings, each played once per colour, and are scored
+with draws counting half and an interval over opening pairs. Details:
+[`docs/current/BASELINE_RUN.md`](docs/current/BASELINE_RUN.md).
+
+Numbers recorded before the audit (for example "Cycle 2 beat Cycle 1 199-0-1") do not measure
+playing strength: the search had the value sign the wrong way round, among other defects. The
+audit, its evidence and the fixes are in
+[`docs/current/PROJECT_REVIEW_2026-11-21.md`](docs/current/PROJECT_REVIEW_2026-11-21.md).
 
 ## Requirements
 
@@ -91,6 +100,25 @@ make train CYCLE=2 ARGS="--learning_rate 0.0005"
 make self-play CYCLE=2 ARGS="--num_self_play_games 300"
 make arena CANDIDATE_CYCLE=2 BASELINE_CYCLE=1 ARGS="--openings 150 --sims 800"
 ```
+
+### Running self-play on several cores
+
+Self-play is where nearly all the time goes, and games are independent of one another:
+
+```bash
+make self-play CYCLE=1 ARGS="--self_play_workers 12"
+```
+
+plays the games in that many processes, one thread each. The games are cut into chunks of
+`self_play_chunk_games` (10), each with its own seed, so the buffer depends on the seed and
+the chunk size but not on the number of workers: 2 workers and 12 produce the same games. It
+is a different set of games from a single-process run with the same seed. One thread per
+worker is deliberate - the search sends the network one position at a time, so a second
+thread buys little (a GPU buys nothing) and a core is better spent on another game. On a
+10-core laptop, 48 games took 179 s in one process, 57 s with 4 workers and 34 s with 8.
+
+`scripts/run_matches.sh` does the same for evaluation: it plays a list of arena matches as
+single-threaded processes side by side.
 
 ### How training length is set
 

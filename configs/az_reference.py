@@ -38,6 +38,11 @@ def get_config() -> SimpleNamespace:
         self_play_num_simulations=400,
         replay_buffer_size=30000,
         use_diversity_manager=False,
+        # Processes playing self-play games side by side, one thread each. 1 keeps everything
+        # in a single process. Above 1 the games are played in chunks with their own seeds,
+        # so the result depends on the seed and the chunk size but not on the worker count.
+        self_play_workers=1,
+        self_play_chunk_games=10,
         sp_uniform_root_p=0.0,
         sp_block_opening_repeats=False,
         # --- Search ---
