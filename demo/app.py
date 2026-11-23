@@ -59,7 +59,7 @@ from game.threats import (  # noqa: E402
 
 EXAMPLES_PATH = Path(__file__).resolve().parent / "examples.json"
 SCORES_PATH = Path(__file__).resolve().parent / "attribution_scores.json"
-# Attribution methods offered on the page, best measured first (docs/current/ATTRIBUTION_EVAL.md).
+# Attribution methods offered on the page, best measured first (docs/attribution.md).
 WHY_METHODS = {
     "shapley": "Shapley values",
     "expected_gradients": "Expected gradients (SHAP)",

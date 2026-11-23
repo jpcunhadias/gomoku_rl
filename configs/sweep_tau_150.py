@@ -8,7 +8,8 @@ def get_config() -> SimpleNamespace:
     Follow-up to the 42 (tau x1.25) vs 50 (clean v4, tau x1.0) result: 42 won 100-0-0, the
     cleanest result in the sweep. This point tests whether pushing tau further keeps helping
     or whether 1.25x is near a ceiling. See configs/sweep_tau_075.py for the general sweep
-    design notes and docs/archive/SWEEP_TAU_DIRICHLET.md for the full story.
+    design notes and docs/archive/SWEEP_TAU_DIRICHLET.md (at the git tag pre-audit-docs)
+    for the full story.
     """
     return SimpleNamespace(
         seed=12345,

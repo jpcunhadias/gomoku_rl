@@ -436,7 +436,7 @@ def write_demo_scores(report: dict, networks, methods, path: str) -> None:
         "source": {
             "positions": report["positions"],
             "networks": {n: NETWORKS[n] for n in networks},
-            "doc": "docs/current/ATTRIBUTION_EVAL.md",
+            "doc": "docs/attribution.md",
         },
         "networks": {
             # Keyed by the demo's model names: s2c8 is seed 2, cycle 8.

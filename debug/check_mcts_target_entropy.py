@@ -9,7 +9,8 @@ plies where tau_early_plies stops applying (>= tau_cutoff_plies) collapse to nea
 regardless of exploration settings once the model has real signal, and even within the tau
 window later plies (visit counts already concentrated by the search itself) respond much less
 to tau than ply 0 does. Pooling all of them into one median can hide this -- see
-docs/archive/SWEEP_TAU_DIRICHLET.md for the investigation that found this.
+docs/archive/SWEEP_TAU_DIRICHLET.md (at the git tag pre-audit-docs) for the investigation that
+found this.
 
 Ply is recovered from the state tensor itself (stone count = ply number; channels 0/1 are the
 current player's and opponent's stones), not stored separately in the replay buffer.

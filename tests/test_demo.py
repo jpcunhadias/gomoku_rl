@@ -381,7 +381,7 @@ def test_the_committed_attribution_scores_match_the_evaluation():
         for stat in entry.values():
             assert stat["auroc"]["lo"] <= stat["auroc"]["mean"] <= stat["auroc"]["hi"]
             assert set(stat["by_kind"]) == {"win", "block", "forced_win", "defend"}
-    # The headline numbers quoted in docs/current/ATTRIBUTION_EVAL.md.
+    # The headline numbers quoted in docs/attribution.md.
     assert round(scores["networks"]["s2c8"]["shapley"]["auroc"]["mean"], 2) == 0.95
     assert round(scores["networks"]["s2c8"]["nearest"]["auroc"]["mean"], 2) == 0.78
     assert round(scores["networks"]["random"]["shapley"]["auroc"]["mean"], 2) == 0.49

@@ -1,6 +1,6 @@
 """
 Attribution methods for the policy network, behind one interface, so they can be scored
-against each other and against the rules (docs/current/ATTRIBUTION_EVAL.md).
+against each other and against the rules (docs/attribution.md).
 
 **What is explained.** For a position and a set of target moves (usually the moves the
 rules call right, from :func:`game.threats.position_facts`), the quantity is
@@ -23,7 +23,7 @@ Methods:
 - ``gradient_x_input``: the gradient of f times the input. One backward pass.
 - ``integrated_gradients``: Captum's, from the board with every stone removed.
 - ``expected_gradients``: SHAP's GradientExplainer, against a background of real positions;
-  the method used in the project's first attribution pass (docs/archive/XAI_LAYER.md).
+  the method used in the project's first attribution pass (removed; at the git tag pre-audit-docs).
 - ``occlusion``: f(x) minus f with that one stone removed.
 - ``shapley``: Shapley values with each stone as a player, by sampling permutations (or
   exactly, for very few stones).

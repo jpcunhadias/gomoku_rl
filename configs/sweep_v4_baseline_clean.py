@@ -13,10 +13,11 @@ def get_config() -> SimpleNamespace:
     Why this exists: Cycle 2's own buffer isn't a clean sample of v4's config alone -- 25% of
     it was seeded from Cycle 1's buffer (cold-start, untrained-network self-play, which has
     elevated entropy at every ply for unrelated reasons -- see
-    docs/archive/CYCLE1_COLDSTART_MECHANISM.md). Comparing sweep points' entropy against
+    docs/archive/CYCLE1_COLDSTART_MECHANISM.md at the git tag pre-audit-docs). Comparing sweep
+    points' entropy against
     Cycle 2's contaminated buffer was comparing a clean measurement to a mixed one. This config
     generates a genuinely clean 1.0x reference point instead. See
-    docs/archive/SWEEP_TAU_DIRICHLET.md for the full story.
+    docs/archive/SWEEP_TAU_DIRICHLET.md at the git tag pre-audit-docs for the full story.
     """
     return SimpleNamespace(
         seed=12345,
