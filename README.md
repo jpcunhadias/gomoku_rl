@@ -6,6 +6,9 @@ parameter-sweep methodology and calibration/evaluation tooling built around it.
 
 ## Status
 
+**Start with [`docs/REPORT.md`](docs/REPORT.md)**: a short report of the whole project, from the
+corrected agent to the demo page and the scored explanations.
+
 This is a research project, not a finished package. For what's actually been done,
 found, and is still open — read **[`docs/README.md`](docs/README.md) first**, before this file
 or the code. It is kept up to date; this README is not the place for project status.

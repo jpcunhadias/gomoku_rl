@@ -348,3 +348,74 @@ def test_the_board_given_is_left_as_it_was():
     position_facts(board)
     stopping_moves(board_from_diagram(ONE_ANSWER, O))
     assert (board.board == before).all() and board.current_player == X
+
+
+# --------------------------------------------------------------------------- answer key
+
+
+def evidence_names(rows, to_move):
+    return sorted(names(position_facts(board_from_diagram(rows, to_move)).evidence))
+
+
+def test_evidence_is_the_stones_the_threat_is_made_of():
+    # Black's open three D5-D4-D3, the stones both of White's answers are about.
+    assert evidence_names(OPEN_THREE, O) == ["D3", "D4", "D5"]
+    # F2 builds on F5-F4-F3; D2 then makes two threats with E2 and G2 (and F2, played in the
+    # line, so not evidence). The "forced win in three moves" example of the demo page.
+    rows = [
+        "........",
+        "........",
+        "..O..O..",
+        ".OXXXXO.",
+        "..OXXXO.",
+        "..OOOX..",
+        "....X.X.",
+        ".......O",
+    ]
+    facts = position_facts(board_from_diagram(rows, X))
+    assert facts.kind == "forced_win" and names(facts.line)[0] == "F2"
+    assert sorted(names(facts.evidence)) == ["E2", "F3", "F4", "F5", "G2"]
+    # A single threat: the four stones of the run the block square completes.
+    one_threat = [
+        "........",
+        "........",
+        "........",
+        "OXXXX...",
+        "........",
+        "........",
+        "........",
+        "OO......",
+    ]
+    assert evidence_names(one_threat, O) == ["B5", "C5", "D5", "E5"]
+    assert position_facts(GomokuBoard()).evidence == ()
+
+
+def without(board: GomokuBoard, stones) -> GomokuBoard:
+    stripped = board.clone()
+    for r, c in stones:
+        stripped.board[r, c] = 0
+    return stripped
+
+
+def test_without_its_evidence_a_threat_is_gone():
+    """Checked with the board's own rules, not the solver."""
+    checked = {"win": 0, "block": 0, "forced_win": 0, "defend": 0}
+    for board in positions(seed=6, count=500, size=8, low=14, high=34):
+        facts = position_facts(board)
+        if facts.kind not in checked:
+            continue
+        me = board.current_player
+        attacker = me if facts.kind in ("win", "forced_win") else 3 - me
+        colours = {int(board.board[r, c]) for r, c in facts.evidence}
+        assert facts.evidence and colours == {attacker}
+        stripped = without(board, facts.evidence)
+        if facts.kind in ("win", "block"):
+            assert not set(facts.squares) & set(wins_now(stripped, attacker))
+        else:
+            # The reported line no longer proves anything once its stones are gone.
+            if facts.kind == "defend":
+                stripped.current_player = attacker
+            with pytest.raises(AssertionError):
+                check_proof(stripped, facts.line)
+        checked[facts.kind] += 1
+    assert all(count >= 5 for count in checked.values()), checked

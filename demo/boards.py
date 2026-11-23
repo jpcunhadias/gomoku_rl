@@ -54,6 +54,22 @@ def model_payload(snapshots: Sequence[Snapshot]) -> dict:
     }
 
 
+def credit_panel(title: str, subtitle: str, credit, key: Sequence[Move]) -> dict:
+    """A board showing how much each stone supports a move (an attribution map).
+
+    ``credit`` is a [size, size] array; ``key`` are the stones the rules say the threat is
+    built from, drawn with a dashed ring so the two can be compared at a glance.
+    """
+    return {
+        "show": "credit",
+        "model": 0,
+        "title": title,
+        "subtitle": subtitle,
+        "credit": [round(float(v), 4) for v in np.asarray(credit).ravel()],
+        "key": [[int(r), int(c)] for r, c in key],
+    }
+
+
 def empty_model(size: int = 8) -> dict:
     """A model entry with nothing in it, for showing a position that has no analysis."""
     cells = size * size

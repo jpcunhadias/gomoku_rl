@@ -60,6 +60,22 @@ def test_page_opens_on_an_analysed_example(models_dir):
     assert any("wins at once at **F1**" in m.value for m in app.markdown)
     # Every position of the example game was searched for the value chart.
     assert len(app.session_state.analyses) >= 21
+    # The "why" section explains the right move and says how far to trust the method.
+    assert any("Why the network wants the right move" in m.value for m in app.markdown)
+    assert any("How far to trust it, measured" in m.value for m in app.markdown)
+    assert app.selectbox(key="why_method").value == "shapley"
+
+
+def test_why_section_says_when_a_checkpoint_was_not_measured(tmp_path, monkeypatch):
+    torch.manual_seed(0)
+    torch.save(
+        {"model_state_dict": PolicyValueNet(board_size=8).state_dict()},
+        tmp_path / "c1_cycle305_last.pth",
+    )
+    monkeypatch.setenv("GOMOKU_DEMO_MODELS", str(tmp_path))
+    app = AppTest.from_file(APP, default_timeout=120).run()
+    assert not app.exception
+    assert any("Not measured for this checkpoint" in m.value for m in app.markdown)
 
 
 def test_playing_and_stepping_through_a_game(models_dir):

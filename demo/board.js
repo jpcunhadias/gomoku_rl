@@ -7,6 +7,12 @@ const RAMPS = {
   // orange is the search, everywhere on the page.
   net: ["#cde2fb", "#b7d3f6", "#9ec5f4", "#86b6ef", "#6da7ec", "#5598e7", "#3987e5",
         "#2a78d6", "#256abf", "#1c5cab", "#184f95", "#104281", "#0d366b"],
+  // Credit panel ("why"): violet for stones that support the move, grey for stones that
+  // work against it. Same lightness steps, so equal credit looks equally strong.
+  support: ["#dbddfb", "#cbccf6", "#babbf4", "#aaaaee", "#9a99eb", "#8b88e6", "#7c75e3",
+            "#6f67d4", "#625bbd", "#564ea9", "#4a4393", "#3e3780", "#322d6a"],
+  against: ["#dfdfdf", "#d0d0d0", "#c1c1c1", "#b2b2b2", "#a3a3a3", "#959595", "#878787",
+            "#797979", "#6b6b6b", "#5d5d5d", "#505050", "#444444", "#373737"],
   search: ["#fdd6c8", "#f7c3b0", "#f5ae95", "#ef9a7b", "#ea845e", "#e36f42", "#de5412",
            "#ca4803", "#b43f03", "#9e3703", "#8a2e01", "#752601", "#611e01"],
 };
@@ -94,7 +100,22 @@ export default function (component) {
     };
   }
 
+  // Credit on each stone, scaled by the largest absolute value on the board.
+  function creditFill(panel, k) {
+    const v = panel.credit[k] || 0;
+    if (!v || !stoneAt.has(k)) return heatColor(heatStops("support", theme), 0);
+    const scale = Math.max(...panel.credit.map(Math.abs)) || 1;
+    return heatColor(heatStops(v > 0 ? "support" : "against", theme), Math.abs(v) / scale);
+  }
+
+  function supportShare(panel, k) {
+    const positive = panel.credit.reduce((a, v, i) => a + (stoneAt.has(i) && v > 0 ? v : 0), 0);
+    const v = panel.credit[k] || 0;
+    return positive > 0 && v > 0 ? v / positive : 0;
+  }
+
   function boardSvg(panel, index) {
+    if (panel.show === "credit") return creditSvg(panel, index);
     const stops = heatStops(panel.hue, theme);
     const { values, pick } = shares(panel);
     const line = panel.show === "search" && panel.line !== false ? frameOf(panel).line : [];
@@ -156,7 +177,73 @@ export default function (component) {
     return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${panel.alt || panel.title}">${out.join("")}</svg>`;
   }
 
+  function creditSvg(panel, index) {
+    const key = new Set((panel.key || []).map(([r, c]) => r * size + c));
+    const width = LEFT + size * CELL + 2, height = TOP + size * CELL + BOTTOM;
+    const out = [];
+    out.push(`<rect class="gd-board" x="${LEFT - 1}" y="${TOP - 1}" width="${size * CELL + 2}" height="${size * CELL + 2}" rx="5"/>`);
+    for (let r = 0; r < size; r++) {
+      out.push(`<text class="gd-axis" x="${LEFT - 7}" y="${TOP + r * CELL + CELL / 2 + 4}" text-anchor="middle">${size - r}</text>`);
+      out.push(`<text class="gd-axis" x="${LEFT + r * CELL + CELL / 2}" y="${height - 4}" text-anchor="middle">${COLUMNS[r]}</text>`);
+    }
+    for (let r = 0; r < size; r++) {
+      for (let c = 0; c < size; c++) {
+        const k = r * size + c;
+        const x = LEFT + c * CELL, y = TOP + r * CELL, cx = x + CELL / 2, cy = y + CELL / 2;
+        const rgb = creditFill(panel, k);
+        const ink = luminance(rgb) > 0.18 ? "#0b0b0b" : "#ffffff";
+        out.push(`<rect x="${x + GAP / 2}" y="${y + GAP / 2}" width="${CELL - GAP}" height="${CELL - GAP}" rx="3" fill="rgb(${rgb})"/>`);
+        const stone = stoneAt.get(k);
+        if (stone) {
+          if (key.has(k)) {
+            out.push(`<circle class="gd-keyring" cx="${cx}" cy="${cy}" r="21.5" stroke="${ink}"/>`);
+          }
+          out.push(`<circle class="gd-stone gd-s${stone}" cx="${cx}" cy="${cy}" r="15"/>`);
+          const share = supportShare(panel, k);
+          if (share >= 0.1) {
+            out.push(`<text class="gd-stonelabel gd-s${stone}" x="${cx}" y="${cy + 4}" text-anchor="middle">${Math.round(share * 100)}%</text>`);
+          }
+        } else {
+          const mark = marks.get(k);
+          if (mark) {
+            out.push(`<rect class="gd-mark" x="${x + 6}" y="${y + 6}" width="${CELL - 12}" height="${CELL - 12}" rx="2" stroke="${ink}"/>`);
+            out.push(`<text class="gd-markword" x="${cx}" y="${y + 16}" text-anchor="middle" fill="${ink}">${mark.word}</text>`);
+          }
+        }
+        out.push(`<rect class="gd-hit" data-p="${index}" data-r="${r}" data-c="${c}" x="${x}" y="${y}" width="${CELL}" height="${CELL}"/>`);
+      }
+    }
+    if (state.cursor && state.cursor[0] === index) {
+      const [, r, c] = state.cursor;
+      out.push(`<rect class="gd-cursor" x="${LEFT + c * CELL + 1}" y="${TOP + r * CELL + 1}" width="${CELL - 2}" height="${CELL - 2}" rx="4"/>`);
+    }
+    return `<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${panel.alt || panel.title}">${out.join("")}</svg>`;
+  }
+
+  function creditTip(panel, r, c) {
+    const k = r * size + c;
+    const lines = [`<b>${squareName(r, c, size)}</b>`];
+    const stone = stoneAt.get(k);
+    if (!stone) {
+      const mark = marks.get(k);
+      if (mark) lines.push(mark.tip);
+      else lines.push("Empty: only stones get credit");
+      return lines;
+    }
+    const v = panel.credit[k] || 0;
+    lines.push(`${sideName(stone)} stone`);
+    if (v > 0) lines.push(`Supports the move: ${Math.round(supportShare(panel, k) * 100)}% of all support`);
+    else if (v < 0) lines.push("Works against the move");
+    else lines.push("No credit either way");
+    lines.push(`Credit ${signed(v)} (change in log-probability)`);
+    if ((panel.key || []).some(([kr, kc]) => kr === r && kc === c)) {
+      lines.push("Part of the threat, by the rules");
+    }
+    return lines;
+  }
+
   function subtitle(panel) {
+    if (panel.show === "credit") return panel.subtitle || "";
     if (panel.show === "prior" || !panel.progress) return panel.subtitle || "";
     const frame = frameOf(panel);
     const budget = data.models[panel.model].budget;
@@ -165,6 +252,7 @@ export default function (component) {
 
   function tipLines(index, r, c) {
     const panel = data.panels[index];
+    if (panel.show === "credit") return creditTip(panel, r, c);
     const model = data.models[panel.model];
     const k = r * size + c;
     const lines = [`<b>${squareName(r, c, size)}</b>`];
@@ -198,6 +286,16 @@ export default function (component) {
   function render() {
     panelsEl.innerHTML = data.panels
       .map((panel, i) => {
+        if (panel.show === "credit") {
+          const against = heatStops("against", theme).slice().reverse();
+          const support = heatStops("support", theme);
+          const both = [...against, ...support.slice(1)].map((s) => `rgb(${s})`).join(",");
+          return `<section class="gd-panel">
+          <header><h3>${panel.title}</h3><p>${subtitle(panel)}</p></header>
+          <div class="gd-svg" tabindex="0" data-p="${i}" aria-label="${panel.title}. Arrow keys move over the squares.">${boardSvg(panel, i)}</div>
+          <footer><span class="gd-scale"><span>against</span><i class="gd-wide" style="background:linear-gradient(90deg,${both})"></i><span>supports</span></span><span class="gd-key"><i class="gd-keyringdot"></i> part of the threat</span></footer>
+        </section>`;
+        }
         const scaleStops = heatStops(panel.hue, theme);
         const gradient = scaleStops.map((s) => `rgb(${s})`).join(",");
         const line = panel.show === "search" && panel.line !== false

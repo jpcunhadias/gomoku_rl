@@ -26,6 +26,7 @@ import streamlit as st  # noqa: E402
 from demo.boards import (  # noqa: E402
     boards,
     boards_payload,
+    credit_panel,
     empty_model,
     fact_marks,
     model_payload,
@@ -57,6 +58,21 @@ from game.threats import (  # noqa: E402
 )
 
 EXAMPLES_PATH = Path(__file__).resolve().parent / "examples.json"
+SCORES_PATH = Path(__file__).resolve().parent / "attribution_scores.json"
+# Attribution methods offered on the page, best measured first (docs/current/ATTRIBUTION_EVAL.md).
+WHY_METHODS = {
+    "shapley": "Shapley values",
+    "expected_gradients": "Expected gradients (SHAP)",
+    "occlusion": "One stone removed at a time",
+    "integrated_gradients": "Integrated Gradients",
+    "gradient_x_input": "Gradient × input",
+}
+WHY_KINDS = {
+    "win": "one-move wins",
+    "block": "forced blocks",
+    "forced_win": "forced wins with fours",
+    "defend": "threats to stop",
+}
 EMPTY_BOARD = "An empty board"
 SIMULATION_CHOICES = (100, 400, 1600)
 TRAINED_SIMULATIONS = 400
@@ -496,6 +512,135 @@ def value_section(model: ModelInfo, simulations: int, slot) -> None:
         )
 
 
+@st.cache_data(show_spinner=False)
+def attribution_scores() -> dict:
+    if not SCORES_PATH.is_file():
+        return {"networks": {}}
+    with open(SCORES_PATH) as f:
+        return json.load(f)
+
+
+@st.cache_resource(show_spinner=False)
+def why_background():
+    """Real positions to compare against, for expected gradients: every position of the
+    example games, 32 of them picked with a fixed seed."""
+    import numpy as np
+    import torch
+
+    from game.encoder import board_to_tensor
+
+    prefixes = []
+    for example in examples():
+        moves = [parse_move(m) for m in example["moves"]]
+        prefixes += [moves[:ply] for ply in range(2, len(moves))]
+    rng = np.random.default_rng(0)
+    chosen = rng.choice(len(prefixes), size=min(32, len(prefixes)), replace=False)
+    boards_ = [board_from_moves(prefixes[i]) for i in sorted(chosen)]
+    return torch.stack([board_to_tensor(b, b.current_player).float() for b in boards_])
+
+
+def credit_for(model: ModelInfo, prefix: tuple, targets: tuple, method: str):
+    """One attribution map, cached per model, position, target set and method."""
+    from explain.attribution import METHODS, problem
+
+    cache = st.session_state.setdefault("credits", {})
+    key = (model.name, prefix, targets, method)
+    if key not in cache:
+        network = evaluator_for(str(model.path)).model
+        p = problem(network, board_from_moves(prefix), list(targets))
+        grid = METHODS[method](p, background=why_background(), seed=0)
+        cache[key] = (grid, float(p.value(p.x.unsqueeze(0))[0]), p.stones)
+    return cache[key]
+
+
+def percent_interval(stat) -> str:
+    return f"{stat['mean']:.0%} ({stat['lo']:.0%} to {stat['hi']:.0%})"
+
+
+def why_section(model: ModelInfo, prefix: tuple, board, facts: Facts, marks) -> None:
+    """The network's reasons for the right move, as one attribution method sees them, with
+    how far that method was measured to agree with the rules."""
+    import numpy as np
+
+    from explain.metrics import localisation
+
+    if facts.kind not in WHY_KINDS or not facts.squares or not facts.evidence:
+        return
+    st.markdown("##### Why the network wants the right move")
+    left, right = st.columns([5, 6], gap="large")
+    with right:
+        options: list[str] = list(WHY_METHODS)
+        chosen = st.selectbox(
+            "Explanation method",
+            options,
+            format_func=lambda name: WHY_METHODS[name],
+            key="why_method",
+            help="Each method gives every stone a share of the credit for the move. They were "
+            "scored against the rules on 600 positions; the best measured is first.",
+        )
+        method: str = chosen or options[0]
+    targets = tuple(sorted(facts.squares))
+    with st.spinner(f"Working out {WHY_METHODS[method].lower()} for the stones on the board…"):
+        grid, log_p, stones = credit_for(model, prefix, targets, method)
+    right_moves = names(facts.squares)
+    with left:
+        boards(
+            boards_payload(
+                "why",
+                prefix,
+                [empty_model(board.board_size)],
+                [
+                    credit_panel(
+                        WHY_METHODS[method],
+                        f"credit for {right_moves}",
+                        grid,
+                        facts.evidence,
+                    )
+                ],
+                compact=True,
+                marks=marks,
+            )
+        )
+    with right:
+        st.markdown(
+            f"The network gives the right {'move' if len(facts.squares) == 1 else 'moves'} "
+            f"({right_moves}) **{np.exp(log_p):.0%}** of its first guess. Violet stones push it "
+            "towards them, grey stones away; the dashed rings are the stones the rules say "
+            "the threat is built from."
+        )
+        scores = attribution_scores()["networks"].get(model.name)
+        if scores and method in scores:
+            mine, nearest = scores[method], scores["nearest"]
+            kind_stat = mine["by_kind"].get(facts.kind)
+            text = (
+                f"**How far to trust it, measured.** On 600 positions with this checkpoint, "
+                f"this method ranked a stone of the threat above another stone "
+                f"{percent_interval(mine['auroc'])} of the time"
+            )
+            if kind_stat:
+                text += f"; in {WHY_KINDS[facts.kind]} like this one, {kind_stat['mean']:.0%}"
+            text += (
+                f". Ranking stones by distance to the move, without looking at the network, "
+                f"scores {nearest['auroc']['mean']:.0%}; a coin flip, 50%."
+            )
+            st.markdown(text)
+        else:
+            tested = ", ".join(sorted(n for n in attribution_scores()["networks"] if n != "random"))
+            st.markdown(
+                f"**Not measured for this checkpoint.** The methods were scored with {tested} "
+                "(seed 2 at cycles 1, 4 and 8); pick one of those to see how far to trust the map."
+            )
+        here = localisation(grid, stones, facts.evidence)
+        k = len(facts.evidence)
+        hits = round(here["top_k"] * k)
+        st.caption(
+            f"In this position, {hits} of the {k} stones it credits most are part of the "
+            f"threat. Credit describes what this network responds to, not whether it is right: "
+            "at cycle 1 the maps are faithful to the network and still agree with the rules "
+            "less than the distance ranking does."
+        )
+
+
 def stages_section(models, model, card, prefix, simulations, board, facts, marks) -> None:
     stages = training_stages(models, model.seed)
     if len(stages) < 2:
@@ -802,6 +947,7 @@ def main() -> None:
         st.rerun()
 
     if final is not None:
+        why_section(model, prefix, board, facts, marks)
         stages_section(models, model, card, prefix, simulations, board, facts, marks)
     about_section(models, model, card, simulations)
 

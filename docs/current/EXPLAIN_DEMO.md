@@ -46,6 +46,7 @@ Whether the agent is *right* is then visible instead of assumed.
 | Marked squares ("win", "block", "threat", "forced", "stops") and the sentence under the boards | What the rules settle: a one-move win, a forced block, a lost position, the moves that start a forced win with fours, the moves that stop the opponent's (marked when there are at most 8). The sentence spells out the forced line | `game.threats.position_facts`, the rules only; see "The solver" below |
 | Squares it searched most | First guess, search share and the search's value per move | The value is `-child.Q`: a child's Q is kept for the player who moves next |
 | Value estimate over the game | The network's value and the search's value of each position, turned so that up is good for Black | `Snapshot.net_value` and the root's Q |
+| Why the network wants the right move | One attribution method's credit per stone for the right moves (violet supports, grey works against), the answer-key stones ringed, and the method's measured agreement with the rules for this checkpoint beside it | `explain/attribution.py`; scores from `demo/attribution_scores.json` (`ATTRIBUTION_EVAL.md`). Shown only where the rules name a right move, which is where the methods were tested |
 | The same position at different stages of training | The search of the first, a middle and the last cycle of the selected seed | The same analysis with other checkpoints |
 | About these models and numbers | Ratings with the three fixed opponents beside them, and how well the value head orders positions | `demo/model_card.json`, built from the baseline run by `scripts/build_demo_model_card.py` |
 
@@ -167,3 +168,62 @@ What this supports, and what it does not:
 - These are samples of 60 from one model's games, searched without the tree it would carry in
   a match. Differences of a few positions (56 against 60 on wins) are within chance.
 
+## Design
+
+- Stack: Streamlit, with the boards as one inline component (`demo/board.js`, `board.css`)
+  because they need hover, click, keyboard control and a replay that does not rerun the page.
+  The chart is Altair, which Streamlit already ships. The `demo` dependency group adds only
+  Streamlit, and it is not installed by a plain `uv sync`.
+- The page's accent is a neutral ink, so that no control wears blue, orange, green or red:
+  those mean first guess, search, pass and fail. Theme in `.streamlit/config.toml`, light and
+  dark.
+- Heat scales are fixed at 0 to 100% on both boards, so a faint board means an undecided
+  network and a dark square means a decided search. Squares with 5% or more are labelled.
+- Checked in a browser at 1280x800, at 400 px wide and in dark mode: first screen, a played
+  move, the replay, keyboard control, a finished game, self-play, no models, a damaged
+  checkpoint. `tests/test_demo_app.py` runs the page headlessly in four of those states.
+
+## Files
+
+| File | Role |
+|---|---|
+| `demo/engine.py` | The readout: `Analysis`, `Snapshot`, `winning_moves`. No Streamlit |
+| `game/threats.py` | The solver: `position_facts`, `forced_win`, `stopping_moves`, and the answer key (`Facts.evidence`). No model |
+| `explain/attribution.py`, `explain/metrics.py` | Attribution methods and their scores (`ATTRIBUTION_EVAL.md`) |
+| `demo/attribution_scores.json` | Each method's measured agreement with the rules, per checkpoint (generated) |
+| `demo/models.py` | Finding checkpoints, loading them, reading the model card |
+| `demo/boards.py`, `board.js`, `board.css` | What is sent to the browser and how it is drawn |
+| `demo/app.py` | The page |
+| `demo/examples.json` | Starting positions |
+| `demo/model_card.json` | Ratings and value-head measures per checkpoint (generated) |
+| `scripts/build_demo_model_card.py` | Regenerates the model card from a results folder |
+| `demo/weights/` | The three shipped checkpoints, weights only |
+| `scripts/export_demo_weights.py` | Writes them from full checkpoints (drops the optimizer state, leaves the weights unchanged) |
+
+## Not in this version
+
+- **The search tree as a tree.** Only the root's children and one line are shown.
+- **Forced wins built with open threes.** The solver only follows chains of fours.
+- **Marking the winning five** on a finished game.
+- **Comparing two seeds** side by side; only cycles of one seed are compared.
+- **Running anywhere but locally.** No hosting, no login, one user.
+
+## Decided
+
+- **Checkpoints in the repository: the bare minimum.** Three weights-only files, 4.7 MB in
+  all. The other 21 checkpoints, the buffers and the match results stay out.
+- **One-move misses are not being fixed.** In the rating matches the final models missed a
+  one-move win in 2 to 10% of the positions that had one and a single forced block in 0.5 to
+  4% (seed by seed; `debug/review_probes/match_tactics_probe.py`). The project is about
+  explaining the agent, and these are the most useful
+  positions the page has. Options if that changes: a rule check inside the search, or
+  tactical input planes with a retrain.
+
+## Next (agreed 2026-11-23)
+
+1. ~~**Deeper facts from the rules.**~~ Done for chains of fours: `game/threats.py`, above.
+   Open threes are left for later.
+2. ~~**Attribution methods, scored.**~~ Done: `ATTRIBUTION_EVAL.md`, and the "why" section of
+   the page.
+3. **The search tree as a tree.** The main branches with their visits and values, growing
+   during the replay. Not started; it adds no evidence, only a view.

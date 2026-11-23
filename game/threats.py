@@ -39,6 +39,16 @@ def _lines(size: int, length: int) -> tuple[tuple[int, ...], ...]:
     return tuple(lines)
 
 
+@cache
+def _lines_through(size: int, length: int) -> tuple[tuple[tuple[int, ...], ...], ...]:
+    """For each square, the runs of :func:`_lines` that contain it."""
+    through: list[list[tuple[int, ...]]] = [[] for _ in range(size * size)]
+    for line in _lines(size, length):
+        for square in line:
+            through[square].append(line)
+    return tuple(tuple(lines) for lines in through)
+
+
 class _Position:
     """A flat copy of a board that the search places and removes stones on."""
 
@@ -50,6 +60,59 @@ class _Position:
 
     def move(self, index: int) -> Move:
         return divmod(index, self.size)
+
+    def line_stones(self, square: int, player: int) -> set[int]:
+        """``player``'s other stones in every run through ``square`` that is a four or a five.
+
+        ``square`` must hold a ``player`` stone. A run counts when it holds no opponent stone
+        and at most one empty square: those are the runs that make the stone a threat.
+        """
+        cells, found = self.cells, set[int]()
+        for line in _lines_through(self.size, self.need)[square]:
+            own = [i for i in line if cells[i] == player]
+            if len(own) >= self.need - 1 and all(cells[i] in (0, player) for i in line):
+                found.update(i for i in own if i != square)
+        return found
+
+    def line_from(self, player: int, start: int, moves: int) -> list[int] | None:
+        """A shortest forced line for ``player`` that begins with ``start``, or None."""
+        cells, opponent = self.cells, 3 - player
+        if start in self.winning_squares(player):
+            return [start]
+        cells[start] = player
+        try:
+            for limit in range(2, moves + 1):
+                line = self._after_four(player, opponent, start, limit)
+                if line is not None:
+                    return line
+            return None
+        finally:
+            cells[start] = 0
+
+    def evidence(self, line: list[int], attacker: int) -> set[int]:
+        """The stones already on the board that the attacker's moves in ``line`` build on."""
+        cells, original = self.cells, {i for i, v in enumerate(self.cells) if v}
+        placed, found = [], set()
+        try:
+            for i, square in enumerate(line):
+                colour = attacker if i % 2 == 0 else 3 - attacker
+                cells[square] = colour
+                placed.append(square)
+                if colour == attacker:
+                    found |= self.line_stones(square, attacker) & original
+        finally:
+            for square in placed:
+                cells[square] = 0
+        return found
+
+    def threat_stones(self, squares, player: int) -> set[int]:
+        """``player``'s stones in the runs that make each of ``squares`` a winning square."""
+        found = set()
+        for square in squares:
+            self.cells[square] = player
+            found |= self.line_stones(square, player)
+            self.cells[square] = 0
+        return found
 
     def winning_squares(self, player: int) -> set[int]:
         """Empty squares where ``player`` would complete a line by playing there."""
@@ -232,35 +295,74 @@ class Facts:
     - ``"defend"``: the opponent could force a win with fours if it were its turn
       (``line``), and ``squares`` are the moves that stop it; empty if none does;
     - ``"none"``: nothing forced, as far as fours within the limit go.
+
+    ``evidence`` is the answer key for explanations: the stones already on the board that the
+    forced play builds on. For ``win``, ``block`` and ``lost`` they are the stones in the runs
+    that make each square a winning one; for ``forced_win`` the side to move's stones in the
+    runs its fours and five use, over a shortest line from every starting move; for ``defend``
+    the same for the opponent's lines. They are all of one colour. Stones that matter for
+    other reasons (one that closes the far end of a run, say) are not in it by design.
     """
 
     kind: str
     squares: tuple[Move, ...] = ()
     line: tuple[Move, ...] = ()
     moves: int | None = None
+    evidence: tuple[Move, ...] = ()
+
+
+def _forced_evidence(position: _Position, player: int, starts, max_moves: int) -> set[int]:
+    """Evidence over a shortest line from each of ``starts`` (squares as indices)."""
+    found: set[int] = set()
+    for start in starts:
+        line = position.line_from(player, start, max_moves)
+        if line is not None:
+            found |= position.evidence(line, player)
+    return found
 
 
 def position_facts(board: GomokuBoard, max_moves: int = DEFAULT_MAX_MOVES) -> Facts:
     """Classify a position (see :class:`Facts`). The game must not be over."""
     me = board.current_player
     opponent = 3 - me
+    position = _Position(board)
+    size = position.size
+
+    def moves_of(indices) -> tuple[Move, ...]:
+        return tuple(position.move(i) for i in sorted(indices))
+
+    def index(move: Move) -> int:
+        return move[0] * size + move[1]
+
     own_wins = winning_squares(board, me)
     if own_wins:
-        return Facts("win", squares=tuple(own_wins), moves=1)
+        stones = position.threat_stones([index(m) for m in own_wins], me)
+        return Facts("win", squares=tuple(own_wins), moves=1, evidence=moves_of(stones))
     threats = winning_squares(board, opponent)
-    if len(threats) >= 2:
-        return Facts("lost", squares=tuple(threats))
     if threats:
-        return Facts("block", squares=tuple(threats))
+        stones = position.threat_stones([index(m) for m in threats], opponent)
+        kind = "lost" if len(threats) >= 2 else "block"
+        return Facts(kind, squares=tuple(threats), evidence=moves_of(stones))
     mine = forced_win(board, me, max_moves)
     if mine is not None:
-        return Facts("forced_win", squares=mine.starts, line=mine.line, moves=mine.moves)
+        evidence = _forced_evidence(position, me, [index(m) for m in mine.starts], max_moves)
+        return Facts(
+            "forced_win",
+            squares=mine.starts,
+            line=mine.line,
+            moves=mine.moves,
+            evidence=moves_of(evidence),
+        )
     theirs = forced_win(board, opponent, max_moves)
     if theirs is not None:
+        evidence = _forced_evidence(
+            position, opponent, [index(m) for m in theirs.starts], max_moves
+        )
         return Facts(
             "defend",
             squares=tuple(stopping_moves(board, max_moves)),
             line=theirs.line,
             moves=theirs.moves,
+            evidence=moves_of(evidence),
         )
     return Facts("none")

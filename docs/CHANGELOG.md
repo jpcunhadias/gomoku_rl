@@ -68,6 +68,15 @@ marks and explains these, which roughly doubles the positions with a certain ans
 the final models with it found that seed 1's barely defends: on the same 150 positions it stops
 the opponent's forced win in 84, the other seeds in 143 and 128.
 
+### Attribution methods scored against the rules (2026-11-23)
+The solver now returns an answer key (the stones a threat is built from). Five attribution
+methods and two baselines (`explain/`) were scored on 600 positions with seed 2 at cycles 1, 4
+and 8 and a random-weights network (`docs/current/ATTRIBUTION_EVAL.md`). On the trained network
+all agree with the rules far better than chance or a distance ranking; all pass the
+randomisation check; on the cycle-1 network all fall below the distance ranking while staying
+faithful to it. Shapley values come out best. The demo page shows the chosen method's map with
+its measured score, and `docs/REPORT.md` summarises the whole project.
+
 ### Closed out
 Moved to `docs/archive/`: the review, the training-length calibration runs, and the three
 pre-audit write-ups that were still open (the tau/Dirichlet sweep, arena trajectory

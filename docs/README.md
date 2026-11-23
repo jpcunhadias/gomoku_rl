@@ -50,10 +50,15 @@ The solver also gave the first concrete lead on why seed 1 is behind: on the sam
 positions its final model stops the opponent's forced win in 84, the other two in 143 and
 128 (`current/BASELINE_RUN.md`).
 
+**Attribution methods, scored (2026-11-23).** Five heatmap methods were scored against the
+solver's answer key on 600 positions and four networks (`current/ATTRIBUTION_EVAL.md`), and the
+page shows the best one with its measured score. The whole project is summarised in
+`REPORT.md`.
+
 **What could come next** (none of it started)
 
-1. The remaining next steps for the demo agreed in `current/EXPLAIN_DEMO.md`: attribution
-   methods scored against the solver's facts, then the search tree as a tree.
+1. The search tree drawn as a tree on the page (`current/EXPLAIN_DEMO.md`); it adds a view,
+   not evidence.
 2. Redoing the attribution analysis on the corrected models, this time checked against threats
    that can be computed from the board.
 3. Further tuning of the agent (tactical input planes, longer runs;

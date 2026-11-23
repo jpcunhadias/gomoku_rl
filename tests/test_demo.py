@@ -7,7 +7,14 @@ import numpy as np
 import pytest
 import torch
 
-from demo.boards import MAX_MARKED_STOPS, boards_payload, empty_model, fact_marks, model_payload
+from demo.boards import (
+    MAX_MARKED_STOPS,
+    boards_payload,
+    credit_panel,
+    empty_model,
+    fact_marks,
+    model_payload,
+)
 from demo.engine import (
     BLACK,
     WHITE,
@@ -346,3 +353,35 @@ def test_example_captions_state_what_the_shipped_models_do():
     two_move = "A deeper threat it misses"
     assert searched(8, two_move)[1] == "H4"
     assert searched(8, two_move, simulations=1600)[1] == "B4"
+
+
+def test_credit_panel_carries_the_map_and_the_answer_key():
+    grid = np.zeros((8, 8))
+    grid[3, 1], grid[0, 0] = 0.5, -0.25
+    panel = credit_panel("Shapley values", "credit for F5", grid, [(3, 1), (3, 2)])
+    assert panel["show"] == "credit" and len(panel["credit"]) == 64
+    assert panel["credit"][3 * 8 + 1] == 0.5 and panel["credit"][0] == -0.25
+    assert panel["key"] == [[3, 1], [3, 2]]
+    json.dumps(boards_payload("why", BLACK_WINS_AT_E4, [empty_model()], [panel]))
+
+
+def test_the_committed_attribution_scores_match_the_evaluation():
+    path = Path(__file__).parent.parent / "demo" / "attribution_scores.json"
+    scores = json.loads(path.read_text())
+    assert set(scores["networks"]) == {"s2c1", "s2c4", "s2c8", "random"}
+    assert scores["source"]["positions"] == {
+        "win": 150, "block": 150, "forced_win": 150, "defend": 150
+    }  # fmt: skip
+    methods = {
+        "gradient_x_input", "integrated_gradients", "expected_gradients", "occlusion",
+        "shapley", "random", "nearest",
+    }  # fmt: skip
+    for network, entry in scores["networks"].items():
+        assert set(entry) == methods, network
+        for stat in entry.values():
+            assert stat["auroc"]["lo"] <= stat["auroc"]["mean"] <= stat["auroc"]["hi"]
+            assert set(stat["by_kind"]) == {"win", "block", "forced_win", "defend"}
+    # The headline numbers quoted in docs/current/ATTRIBUTION_EVAL.md.
+    assert round(scores["networks"]["s2c8"]["shapley"]["auroc"]["mean"], 2) == 0.95
+    assert round(scores["networks"]["s2c8"]["nearest"]["auroc"]["mean"], 2) == 0.78
+    assert round(scores["networks"]["random"]["shapley"]["auroc"]["mean"], 2) == 0.49

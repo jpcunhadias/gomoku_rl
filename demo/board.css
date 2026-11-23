@@ -252,3 +252,32 @@
   overflow: hidden;
   clip-path: inset(50%);
 }
+
+/* Credit panel ("why") */
+.gd-keyring {
+  fill: none;
+  stroke-width: 1.5;
+  stroke-dasharray: 3.5 2.5;
+}
+.gd-stonelabel {
+  font-size: 11px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+.gd-stonelabel.gd-s1 {
+  fill: #ffffff;
+}
+.gd-stonelabel.gd-s2 {
+  fill: #1b1b1a;
+}
+.gd-scale i.gd-wide {
+  width: 120px;
+}
+.gd-keyringdot {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1.5px dashed var(--ink);
+}
