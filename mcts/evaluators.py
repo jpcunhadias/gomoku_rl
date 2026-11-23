@@ -11,9 +11,16 @@ from model.policy_value_net import PolicyValueNet
 class NeuralEvaluator:
     """Callable wrapper that evaluates boards using a policy-value network."""
 
-    def __init__(self, model: PolicyValueNet, device: str = "cpu") -> None:
+    def __init__(
+        self, model: PolicyValueNet, device: str = "cpu", value_scale: float = 1.0
+    ) -> None:
         self.model = model.to(device)
         self.device = device
+        # Multiplies the network's value before the search uses it. 1.0 leaves it alone.
+        # Below 1 makes the search trust the value head less against results it finds
+        # itself (a win or loss inside the tree is always exactly +-1) and against the
+        # policy prior. For testing whether an overconfident value head costs strength.
+        self.value_scale = float(value_scale)
         self.model.eval()
 
     def __call__(self, board: Any) -> tuple[list[tuple[Any, float]], float]:
@@ -23,7 +30,7 @@ class NeuralEvaluator:
             policy_logits, value = self.model(tensor_input)
             # flat softmax once
             flat = torch.softmax(policy_logits.view(-1), dim=0).cpu().numpy()
-            value = float(value.view(-1).item())
+            value = float(value.view(-1).item()) * self.value_scale
 
         # mask to LEGAL, then renormalize
         legal_moves = board.get_legal_moves()  # [(r,c), ...]

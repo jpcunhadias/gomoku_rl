@@ -32,7 +32,7 @@ with draws counting half and an interval over opening pairs. Details:
 Numbers recorded before the audit (for example "Cycle 2 beat Cycle 1 199-0-1") do not measure
 playing strength: the search had the value sign the wrong way round, among other defects. The
 audit, its evidence and the fixes are in
-[`docs/current/PROJECT_REVIEW_2026-11-21.md`](docs/current/PROJECT_REVIEW_2026-11-21.md).
+[`docs/archive/PROJECT_REVIEW_2026-11-21.md`](docs/archive/PROJECT_REVIEW_2026-11-21.md).
 
 ## Requirements
 

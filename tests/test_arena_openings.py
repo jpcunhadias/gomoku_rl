@@ -257,3 +257,35 @@ def test_uniform_evaluator_is_flat_and_valueless():
     assert value == 0.0
     assert len(priors) == 63
     assert all(prob == pytest.approx(1 / 63) for _move, prob in priors)
+
+
+# --- trusting the value head more or less ----------------------------------------------------
+
+
+def test_value_scale_multiplies_the_networks_value_and_nothing_else():
+    from mcts.evaluators import NeuralEvaluator
+
+    torch.manual_seed(0)
+    model = PolicyValueNet(board_size=8, num_blocks=1)
+    board = GomokuBoard()
+    board.apply_move(3, 3)
+
+    priors, value = NeuralEvaluator(model)(board)
+    scaled_priors, scaled_value = NeuralEvaluator(model, value_scale=0.5)(board)
+
+    assert scaled_value == pytest.approx(0.5 * value)
+    assert scaled_priors == priors
+
+
+def test_arena_applies_a_value_scale_to_one_side_only(tmp_path, monkeypatch):
+    ckpt = save_checkpoint(tmp_path)
+    assert arena.load_player(ckpt, "cpu", 4).mcts.evaluator_fn.value_scale == 1.0
+    assert arena.load_player(ckpt, "cpu", 4, value_scale=0.75).mcts.evaluator_fn.value_scale == 0.75
+
+    result = run_arena(
+        tmp_path, monkeypatch,
+        "--candidate", ckpt, "--baseline", ckpt, "--candidate_value_scale", "0.75",
+        "--openings", "2", "--sims", "8",
+    )  # fmt: skip
+    assert (result["candidate_value_scale"], result["baseline_value_scale"]) == (0.75, 1.0)
+    assert result["games"] == 4

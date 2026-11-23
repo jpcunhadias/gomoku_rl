@@ -135,6 +135,33 @@ determined. The link *between* seeds rests on the three final-model matches and 
 which only the first cycles do not beat outright, so cross-seed gaps are rougher than the
 intervals suggest.
 
+## Does the value head's overconfidence cost strength? (2026-11-22)
+
+Each final model played itself over 100 openings (200 games), with one side multiplying its
+network's value by a factor inside the search (`--candidate_value_scale`). Below 1 the search
+trusts the value head less against the policy prior and against wins and losses it finds
+itself. Score is for the side with the scaled value.
+
+| Value scaled by | Seed 1 | Seed 2 | Seed 3 |
+|---|---|---|---|
+| 0.50 | 0.60 [0.51, 0.69] | 0.51 [0.42, 0.61] | 0.48 [0.38, 0.57] |
+| 0.75 | 0.57 [0.47, 0.66] | 0.49 [0.40, 0.59] | 0.51 [0.41, 0.60] |
+| 1.25 | 0.46 [0.36, 0.55] | 0.50 [0.40, 0.59] | 0.46 [0.37, 0.56] |
+
+- **For the two strong seeds it makes no difference.** All six results sit at 0.5, and about
+  two thirds of those games are draws.
+- **For seed 1, the weak one, trusting the value less helps a little**, and in order: 0.46,
+  0.57, 0.60 as the scale goes from 1.25 to 0.50. Only the last is separated from 0.5, and
+  only just, among nine comparisons, so this is suggestive and no more.
+- **It does not explain why seed 1 is behind.** A score of 0.60 is worth about 70 rating
+  points; seed 1 trails the others by 250 to 300. Whatever held it back is in what it learned
+  over the cycles, not in how much its final search trusts the value.
+- Scaling the value is close to changing the exploration constant, so the flat result for
+  seeds 2 and 3 also says that constant is not badly set for them.
+
+Not tested: the same thing on mid-run models, where seed 1's value head was at its most
+overconfident (cycles 4 and 5).
+
 ## What this does and does not show
 
 - **Shown, in three seeds out of three**: the corrected pipeline improves from cycle to cycle,
@@ -217,7 +244,7 @@ not a result. The local runs already showed single models varying a lot.
 - Self-play and evaluation use the same 400 simulations; nothing here says how strength
   depends on the search budget.
 - The first cycle of each seed starts from a random network, so its value head has little to
-  learn from (`TRAINING_LENGTH_CALIBRATION.md`).
+  learn from (`../archive/TRAINING_LENGTH_CALIBRATION.md`).
 - Early stopping holds out 10% of the games in each buffer, and that buffer includes positions
   carried over from the previous cycle.
 - The server could not fetch from GitHub (the repo is private and the server has no login), so

@@ -14,7 +14,7 @@ byte-identical.** Games sharing that outcome are not independent trials, even th
 from its own `play_one()` call with its own root-noise draw: they're the same trial, replayed.
 
 This surfaced first as a side effect of the XAI capture work
-(`docs/current/XAI_LAYER.md`) and was then checked directly and deliberately:
+(`docs/archive/XAI_LAYER.md`) and was then checked directly and deliberately:
 
 | Batch | Sims | Games | Unique trajectories | Rate |
 |---|---|---|---|---|
@@ -40,7 +40,7 @@ unique trajectories in the 800-sims check:
 That's the same point estimate with a dramatically different honest uncertainty. **This applies
 to every stochastic-eval arena result in the project's history**, including the headline
 Cycle 1 vs Cycle 2 result (`docs/archive/CYCLE2_V4_VALIDATION_AND_ARENA.md`, and its rerun
-under the fixed arena, `docs/current/SWEEP_TAU_DIRICHLET.md`) — both used the identical protocol
+under the fixed arena, `docs/archive/SWEEP_TAU_DIRICHLET.md`) — both used the identical protocol
 on the identical checkpoints, so the true number of independent trials behind the reported
 199-0-1 / Wilson CI [0.981, 1.0] is almost certainly a small handful, not 200. Not rerun directly
 against the full 200-game headline batch (not needed — the mechanism is a property of the

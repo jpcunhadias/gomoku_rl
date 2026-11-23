@@ -6,7 +6,7 @@ methodological result. Still not a closed investigation.
 
 ## Goal
 
-The tau/dirichlet sweep was closed as inconclusive (`docs/current/SWEEP_TAU_DIRICHLET.md`). The
+The tau/dirichlet sweep was closed as inconclusive (`docs/archive/SWEEP_TAU_DIRICHLET.md`). The
 one result in the project that's fully solid — reconfirmed under two different arena regimes —
 is the Layer 1 headline: Cycle 2 (one real iteration of self-play + retraining past a cold
 start) beats Cycle 1 decisively (199-0-1). This layer asks *why*, using attribution methods on
@@ -45,7 +45,7 @@ The first scaled-up run (40 games) produced attribution summaries that were susp
 identical across supposedly different games — checked directly, and confirmed: **40 captured
 games collapsed into only 7 byte-identical move sequences.** Not a bug in the new code — a
 previously-unmeasured consequence of an already-documented, deliberate arena design choice
-(`docs/current/SWEEP_TAU_DIRICHLET.md`, issue #2): `play_one`'s stochastic eval only randomizes
+(`docs/archive/SWEEP_TAU_DIRICHLET.md`, issue #2): `play_one`'s stochastic eval only randomizes
 plies 0-1 (root Dirichlet noise + a small temperature); every ply after that runs at
 `temperature=0`, i.e. plain deterministic MCTS argmax. Since MCTS given a fixed board, fixed
 weights, and fixed simulation count is a deterministic function, **once two games land on the

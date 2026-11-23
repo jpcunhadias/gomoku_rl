@@ -2,6 +2,64 @@
 
 This document consolidates the history of all training cycles, their issues, fixes, and outcomes.
 
+## November 2026: audit, corrected pipeline, baseline
+
+**Everything below this section was recorded before the audit and does not measure playing
+strength.** It is kept as the history of how the project got here.
+
+### Audit (2026-11-21)
+A full review (`docs/archive/PROJECT_REVIEW_2026-11-21.md`, with scripts that reproduce its
+evidence in `debug/review_probes/`) found that MCTS selection used the wrong value sign, so the
+search steered towards the mover's worst moves. That had been true since the first MCTS commit.
+In the stored Cycle 1 vs Cycle 2 games a win-in-one was available 98 times and played 6 times.
+It also found: policy targets that were one-hot from ply 3, root noise applied only at ply 0,
+drawn games discarded, sampler labels that did not belong to their samples, and an arena that
+applied a different noise level from the one requested.
+
+### Fixes (PR #29)
+- Search: value sign, with tactical tests (take a win, block a loss, beat a random player).
+- Self-play: untempered visit counts as policy targets, root noise on every move, draws stored,
+  a plain-AlphaZero reference config (`configs/az_reference.py`) as the default.
+- Arena: generated openings played once per colour, score with draws counted half and an
+  interval over opening pairs, fixed anchors (`random`, `tactical`, `search`).
+- Training: length in passes over the data, hold-out by game, early stopping, random board
+  symmetry on every draw, weight decay on the whole network.
+
+### Baseline (PR #30, `docs/current/BASELINE_RUN.md`)
+3 seeds x 8 cycles x 400 self-play games at 400 simulations, then a round robin of every pair
+of cycles and of the three final models (159 matches, 13,320 games).
+- Every cycle improves on the one before it in every seed: the later cycle is clearly stronger
+  in 27 of 28 pairings per seed and never weaker, with no circular results.
+- One rating scale for all 24 models (random 0, search without a network 89, tactical bot 246):
+  final models at 1496, 1784 and 1737. Two seeds are level; one stalled around its fourth cycle
+  and ends 250 to 300 points behind. Strength was still rising at cycle 8.
+- The value head is at chance for three cycles, then orders same-colour positions correctly
+  about three times in four on games it never trained on. It is overconfident; making the
+  search trust it less changes nothing for the two strong seeds and helps the weak one slightly.
+
+### Things learned about measuring
+- An explanation or a metric can look right on an agent that is broken. The old attribution
+  pass produced plausible heatmaps for a search that was playing to lose; a test against a
+  random player is what exposed it.
+- "Winner picked" for the value head is matched by always backing the colour that wins more
+  often. Measures that colour cannot satisfy (`train/value_metrics.py`) reversed the conclusion.
+- Ratings built from chains of consecutive matches put the weakest seed on top. Direct matches
+  between seeds were needed.
+- One seed in three ended far behind on identical settings, so comparing two configurations
+  needs several seeds each.
+
+### Tools added
+`make anchors`, `make calibrate`, `scripts/run_baseline_seed.sh`, `scripts/run_matches.sh`,
+`scripts/summarise_matches.py`, `scripts/value_report.py`, `scripts/learning_curve.py`,
+`--self_play_workers N` (self-play on several cores), `--candidate_value_scale` (arena).
+
+### Closed out
+Moved to `docs/archive/`: the review, the training-length calibration runs, and the three
+pre-audit write-ups that were still open (the tau/Dirichlet sweep, arena trajectory
+independence, the first XAI pass). Their conclusions about tooling stand; their numbers do not.
+
+---
+
 ## Cycle 1
 
 ### Status: Completed (with issues)
@@ -111,7 +169,7 @@ was confounded (only the candidate got the c_puct schedule bonus, and the run wa
 so it replayed 2 distinct games 100 times each). The rerun under the fixed, symmetric arena gave
 **199-0-1**, but stochastic eval only randomizes plies 0-1, so those 200 games reduce to a handful
 of distinct trajectories: read it as direction (Cycle 2 never lost), not a precise win rate — see
-`docs/current/ARENA_TRAJECTORY_INDEPENDENCE.md`. The original notes: Cycle 1 never won a single game. Notable color
+`docs/archive/ARENA_TRAJECTORY_INDEPENDENCE.md`. The original notes: Cycle 1 never won a single game. Notable color
 pattern: candidate won 100/100 as Black, drew (never lost) 100/100 as White — first-move
 advantage looks strong on this board, and Cycle 1 never converts it even when it gets it.
 
@@ -165,18 +223,6 @@ Full writeup: `docs/archive/CYCLE2_V4_VALIDATION_AND_ARENA.md`.
 
 ## Next Steps
 
-1. ~~Value-head overconfidence~~ **Investigated and closed** — didn't survive a controlled
-   held-out test (training on Cycle 2 improved Brier 0.816→0.548 and ECE 0.178→0.138 on genuinely
-   unseen positions; the original cross-buffer comparison that flagged this was methodologically
-   flawed). See `docs/archive/VALUE_HEAD_CALIBRATION_INVESTIGATION.md`.
-2. ~~The small parameter sweep~~ **Run, but every result predates a real arena confound found
-   during a later soundness audit** — `scripts/arena.py` hard-coded the candidate to always get
-   a search-time c_puct bonus the baseline never got, and the model under test was always the
-   candidate. Fixed (`--candidate_schedule` now defaults to `False`, matching `--baseline_schedule`),
-   but nothing has been rerun under the fix yet. **Rerunning the sweep under the fix is the
-   actual next step**, not starting something new — see `docs/current/SWEEP_TAU_DIRICHLET.md`.
-3. **DVC/MLflow backup wiring** — still parked; revisit once the sweep starts producing multiple
-   comparable runs worth not losing.
-4. **The XAI layer** — waiting on arena results being trustworthy again before building
-   explainability tooling on top of "which model is actually stronger."
-
+Superseded by the November 2026 section at the top and by the status in `docs/README.md`. The
+list that used to be here (rerun the sweep, wire up DVC/MLflow, start the XAI layer) was written
+before the audit.

@@ -16,7 +16,7 @@ def get_config() -> SimpleNamespace:
     docs/archive/CYCLE1_COLDSTART_MECHANISM.md). Comparing sweep points' entropy against
     Cycle 2's contaminated buffer was comparing a clean measurement to a mixed one. This config
     generates a genuinely clean 1.0x reference point instead. See
-    docs/current/SWEEP_TAU_DIRICHLET.md for the full story.
+    docs/archive/SWEEP_TAU_DIRICHLET.md for the full story.
     """
     return SimpleNamespace(
         seed=12345,

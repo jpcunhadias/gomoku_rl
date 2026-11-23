@@ -4,14 +4,14 @@
 
 **Superseded result**: the 100-0-100 below came from a confounded arena (only the candidate got
 the c_puct schedule bonus, and the run was deterministic, so it replayed 2 distinct games). The
-fixed, symmetric rerun gave 199-0-1 — see `docs/current/SWEEP_TAU_DIRICHLET.md`.
+fixed, symmetric rerun gave 199-0-1 — see `docs/archive/SWEEP_TAU_DIRICHLET.md`.
 
 **2026-08-31 addendum**: the Wilson 95% CI reported below for the arena result (and its rerun
-under the fixed arena in `docs/current/SWEEP_TAU_DIRICHLET.md`) overstates precision — MCTS is
+under the fixed arena in `docs/archive/SWEEP_TAU_DIRICHLET.md`) overstates precision — MCTS is
 deterministic after ply 1 under this project's stochastic-eval protocol, so many of the "200
 independent games" are byte-identical replays of the same few underlying trajectories, not
 independent trials. The *direction* of the result (Cycle 2 decisively stronger) is unaffected —
-see `docs/current/ARENA_TRAJECTORY_INDEPENDENCE.md` for the full finding — but don't cite the CI
+see `docs/archive/ARENA_TRAJECTORY_INDEPENDENCE.md` for the full finding — but don't cite the CI
 below as a rigorous statistical guarantee.
 
 Supersedes the former `CYCLE2_V4_PENDING.md` note (since removed; v4 was written but unrun as of the last "wip"

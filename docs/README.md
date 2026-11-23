@@ -29,24 +29,35 @@ after a break — read this file first.
   it is overconfident. For the first three cycles it is at chance or worse.
 - Nothing recorded before 2026-11-21 measures playing strength; see below.
 
-**What is planned**
+**Where it stops for now**
 
-1. Find out whether the value head's overconfidence costs strength (a search-time test, no
-   retraining).
-2. Test one change at a time against the baseline, several seeds each, starting with tactical
-   input planes (`current/NEXT_IMPROVEMENTS_LITERATURE.md`).
-3. Longer runs once the configuration is settled: eight cycles is not a plateau.
+The diagnosis of the agent is finished: it works, it improves every cycle, and the open
+questions about it (training length, the value head, its overconfidence) have answers in
+`current/BASELINE_RUN.md`. Nothing blocks using these models.
+
+**What could come next** (none of it started)
+
+1. The project's original aim: a visual demo that explains the agent - live play, the policy
+   prior next to what the search actually visited, the expected line, the value over the game,
+   and the same position seen by cycle 1, 4 and 8. The 24 rated checkpoints are what make the
+   last part possible.
+2. Redoing the attribution analysis on the corrected models, this time checked against threats
+   that can be computed from the board.
+3. Further tuning of the agent (tactical input planes, longer runs;
+   `current/NEXT_IMPROVEMENTS_LITERATURE.md`). Only worth it if a stronger agent is needed.
 
 **Tools added along the way**: `make anchors`, `make calibrate`, `scripts/run_baseline_seed.sh`
 and `scripts/run_matches.sh` (runs), `scripts/summarise_matches.py` (tables and ratings),
 `scripts/value_report.py` (value head), `scripts/learning_curve.py`, and
-`--self_play_workers N` for self-play on several cores.
+`--self_play_workers N` for self-play on several cores, `--candidate_value_scale` in the arena.
 
 ## How the pipeline was corrected (2026-11-21)
 
 **Everything from here down to "Workflow" describes work done before or during the correction.**
+The write-ups it points to are in `archive/` now; only `current/BASELINE_RUN.md` and
+`current/NEXT_IMPROVEMENTS_LITERATURE.md` are live.
 A full review
-(`current/PROJECT_REVIEW_2026-11-21.md`) found that MCTS selection used the wrong value sign:
+(`archive/PROJECT_REVIEW_2026-11-21.md`) found that MCTS selection used the wrong value sign:
 it maximised each child's Q, which is stored from the opponent's point of view, so the search
 steered towards the mover's worst moves. That has been true since the first MCTS commit. It is
 now fixed (`mcts/tree_node.py`, with tactical tests in `tests/test_mcts_tactics.py`), but
@@ -74,7 +85,7 @@ value loss are printed every half pass next to the same metric on training data,
 stops when the held-out loss stalls, and positions are drawn with a random board symmetry.
 `make calibrate CYCLE=N` measures how many passes a buffer actually supports. The models were
 then regenerated on the server (status above). Four small local runs made on the way
-(`current/TRAINING_LENGTH_CALIBRATION.md`) concluded that the value head learns little; the
+(`archive/TRAINING_LENGTH_CALIBRATION.md`) concluded that the value head learns little; the
 baseline run showed that was a matter of scale and of a measure that colour alone could
 satisfy.
 
@@ -87,7 +98,7 @@ fair by default), and all six affected comparisons have now been rerun under the
 in short: **Layer 1 (Cycle 1 → Cycle 2) survived intact** (199-0-1, as decisive as before), but
 **the tau/dirichlet sweep's headline conclusion did not** — three of its four supporting
 comparisons reversed outcome or dissolved to an exact tie under the fix. Full numbers and
-analysis: `current/SWEEP_TAU_DIRICHLET.md`.
+analysis: `archive/SWEEP_TAU_DIRICHLET.md`.
 
 **Layer 1 (Cycle 1 → Cycle 2) direction is confirmed; its stated precision is not.** Two real
 training generations exist: Cycle 1 (cold-start, trained on schedule bugs found and fixed) and
@@ -96,7 +107,7 @@ Cycle 2 (v4 exploration config). See `archive/CYCLE1_COLDSTART_MECHANISM.md` and
 number itself was reconfirmed under the fixed, symmetric arena at 199 wins / 0 losses / 1 draw
 for Cycle 2 (200 games, 800 sims).
 
-**Read `current/ARENA_TRAJECTORY_INDEPENDENCE.md` before citing that number's confidence
+**Read `archive/ARENA_TRAJECTORY_INDEPENDENCE.md` before citing that number's confidence
 interval.** MCTS is deterministic after ply 1 (stochastic eval only randomizes plies 0-1), so
 games sharing an early outcome are byte-identical, not independent trials. Directly confirmed at
 real headline settings (800 sims): only 3/60 games in a check batch were genuinely distinct.
@@ -119,7 +130,7 @@ This check now also covers the **policy** head (KL to held-out targets, normaliz
 top-1 agreement) — it used to be value-only, an asymmetry in scrutiny that's now fixed too.
 
 **Methodology bugs found and fixed, in the order discovered** (full story:
-`current/SWEEP_TAU_DIRICHLET.md`):
+`archive/SWEEP_TAU_DIRICHLET.md`):
 1. Sequential sweep cycle numbers collided with the buffer-seeding fallback (fixed with
    non-adjacent cycle ids).
 2. Arena was fully deterministic (no `--stochastic_eval`, no opening variety) — every arena
@@ -164,7 +175,7 @@ this sweep** — a trustworthy ranking would need either many more games per com
 round-robin design, and neither is worth doing right now. One loose end, optional and
 non-blocking: 42 beats 50 100-0 but loses to Cycle 2, even though Cycle 2 and Cycle 50 share an
 identical config — a direct 50-vs-2 rerun would resolve the apparent non-transitivity, but
-nothing is gated on it. Full detail: `current/SWEEP_TAU_DIRICHLET.md`.
+nothing is gated on it. Full detail: `archive/SWEEP_TAU_DIRICHLET.md`.
 
 **Code quality**: a full pass closed ~250 lint findings (most mechanical) and fixed a real
 divide-by-zero in MCTS's visit-count normalization (silent NaN probabilities if every root
@@ -173,7 +184,7 @@ child ended up with 0 visits — now has a dedicated regression test) and a scat
 just satisfying the linter). Remaining, left as documented debt: line-length and a handful of
 `sys.path`-before-import lines in standalone debug scripts (a deliberate pattern, not a bug).
 
-**The XAI layer has two passes, and a real cross-validated finding.** `current/XAI_LAYER.md` —
+**The XAI layer has two passes, and a real cross-validated finding.** `archive/XAI_LAYER.md` —
 Captum Integrated Gradients *and* SHAP GradientExplainer on the Cycle 1 vs Cycle 2 pair, using
 real positions captured from actual games between the two checkpoints (arena.py's `play_one()`
 gained a small, additive history-recording hook for this, since it never logged move sequences
@@ -189,7 +200,7 @@ that only 7 were genuinely distinct trajectories — `play_one`'s stochastic eva
 plies 0-1, so MCTS is deterministic thereafter, meaning "N games" can overstate how many
 independent trials actually exist. That follow-up has since been checked and confirmed at 800
 sims (see the trajectory-independence paragraph above and
-`current/ARENA_TRAJECTORY_INDEPENDENCE.md`): no past result's direction changes, but past Wilson
+`archive/ARENA_TRAJECTORY_INDEPENDENCE.md`): no past result's direction changes, but past Wilson
 CIs overstate precision. Not closed — see that doc's "Next steps."
 
 **Still open / not started**:
@@ -197,7 +208,7 @@ CIs overstate precision. Not closed — see that doc's "Next steps."
   baseline for early-ply positions, and — if ever revisited — checking whether Cycle 2's high value-head
   saturation (the part of the calibration flag that survived) relates to the IG-vs-SHAP agreement gap found here.
 - Whether widening `play_one`'s stochastic-eval window (beyond just plies 0-1) would produce
-  genuinely more independent arena trials — see `current/ARENA_TRAJECTORY_INDEPENDENCE.md`.
+  genuinely more independent arena trials — see `archive/ARENA_TRAJECTORY_INDEPENDENCE.md`.
 - DVC/MLflow backup wiring — the server's disk is still the only copy of everything. Parked
   since early in the project; worth revisiting given how much has been generated since.
 - Optional, non-blocking: a direct 50-vs-2 arena rerun to resolve the apparent non-transitivity

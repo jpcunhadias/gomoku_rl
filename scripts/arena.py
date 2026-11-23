@@ -30,6 +30,7 @@ def load_player(
     tau0=0.0,
     tau1=0.0,
     name="MCTS",
+    value_scale=1.0,
 ):
     """
     Load a player from checkpoint with optional scheduler and stochastic evaluation.
@@ -45,6 +46,7 @@ def load_player(
         tau0: Temperature at ply 0
         tau1: Temperature at ply 1
         name: Player name
+        value_scale: Multiplier on the network's value inside the search (1.0 = unchanged)
     """
     # Build PolicyValueNet, load model_state_dict, eval()
     model = PolicyValueNet(board_size=8).to(device)
@@ -59,7 +61,7 @@ def load_player(
     model.eval()
 
     # Construct NeuralEvaluator, then MCTS
-    evaluator = NeuralEvaluator(model, device)
+    evaluator = NeuralEvaluator(model, device, value_scale=value_scale)
     mcts = MCTS(
         evaluator_fn=evaluator,
         c_puct=1.5,  # base constant; schedule may override per depth
@@ -405,6 +407,17 @@ def main():
     ap.add_argument("--eval_tau0", type=float, default=0.08, help="Temperature at ply 0")
     ap.add_argument("--eval_tau1", type=float, default=0.05, help="Temperature at ply 1")
     ap.add_argument(
+        "--candidate_value_scale",
+        type=float,
+        default=1.0,
+        help="Multiply the candidate network's value by this inside its search. Off (1.0) by "
+        "default. With the same checkpoint on both sides, this tests whether trusting the "
+        "value head less (below 1) or more (above 1) makes the same network play better.",
+    )
+    ap.add_argument(
+        "--baseline_value_scale", type=float, default=1.0, help="Same, for the baseline"
+    )
+    ap.add_argument(
         "--opening_set",
         type=str,
         default=None,
@@ -460,7 +473,7 @@ def main():
     # Build four players: both sides get the same c_puct schedule setting by default
     # (both off), so a win reflects the trained weights, not an asymmetric search-time bonus.
     # Either side may be a fixed anchor instead of a checkpoint; anchors ignore these options.
-    def make(spec, use_schedule, name):
+    def make(spec, use_schedule, name, value_scale):
         if spec in ANCHORS:
             return build_player(spec, device, args.sims, name)
         return build_player(
@@ -474,12 +487,17 @@ def main():
             root_eps=args.eval_root_eps,
             tau0=args.eval_tau0,
             tau1=args.eval_tau1,
+            value_scale=value_scale,
         )
 
-    base_black = make(args.baseline, args.baseline_schedule, "Baseline")
-    base_white = make(args.baseline, args.baseline_schedule, "Baseline")
-    cand_black = make(args.candidate, args.candidate_schedule, "Candidate")
-    cand_white = make(args.candidate, args.candidate_schedule, "Candidate")
+    base_black = make(args.baseline, args.baseline_schedule, "Baseline", args.baseline_value_scale)
+    base_white = make(args.baseline, args.baseline_schedule, "Baseline", args.baseline_value_scale)
+    cand_black = make(
+        args.candidate, args.candidate_schedule, "Candidate", args.candidate_value_scale
+    )
+    cand_white = make(
+        args.candidate, args.candidate_schedule, "Candidate", args.candidate_value_scale
+    )
 
     # Track detailed per-color outcomes
     cand_black_wins = 0
@@ -636,6 +654,8 @@ def main():
         # Schedule flags
         baseline_schedule=args.baseline_schedule,
         candidate_schedule=args.candidate_schedule,
+        baseline_value_scale=args.baseline_value_scale,
+        candidate_value_scale=args.candidate_value_scale,
         # Stochastic evaluation settings
         stochastic_eval=args.stochastic_eval,
         eval_root_eps=args.eval_root_eps if args.stochastic_eval else None,

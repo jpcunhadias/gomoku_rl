@@ -1,7 +1,7 @@
 # What to try next: literature check (2026-11-21)
 
 **Status**: a targeted search, not a survey. It was aimed at the two problems the local runs
-found (`TRAINING_LENGTH_CALIBRATION.md`): the network learns line patterns slowly from a few
+found (`../archive/TRAINING_LENGTH_CALIBRATION.md`): the network learns line patterns slowly from a few
 hundred games, and cold-start data gives the value head little to learn from. Sources were
 opened live unless listed under "Could not verify". Nothing here has been tried in this repo.
 
