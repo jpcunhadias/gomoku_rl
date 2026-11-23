@@ -76,6 +76,7 @@ export default function (component) {
     frame: fresh ? (data.animate && !reducedMotion && frameCount > 1 ? 0 : frameCount - 1)
                  : Math.min(saved.frame ?? frameCount - 1, frameCount - 1),
     cursor: null, // [panel, row, col] under the pointer or the keyboard
+    node: null, // [panel, item] of the search tree under the pointer or the keyboard
     timer: null,
   };
   const remember = () => memory.set(data.key, { id: data.id, frame: state.frame });
@@ -114,11 +115,146 @@ export default function (component) {
     return positive > 0 && v > 0 ? v / positive : 0;
   }
 
+  // ------------------------------------------------------------------ search tree
+
+  const TREE = { col: 150, row: 30, left: 40, top: 30, rmin: 4, rmax: 15 };
+
+  function treeOf(panel) {
+    return frameOf(panel).tree || { visits: 0, children: [] };
+  }
+
+  // Rows: leaves top to bottom; a parent sits level with the middle of its children; a
+  // "rest" entry (children too small to draw) gets a row of its own under its siblings.
+  function layoutTree(tree) {
+    const items = [];
+    let row = 0;
+    const visit = (node, depth, path) => {
+      const me = { node, depth, path, row: 0 };
+      items.push(me);
+      const kids = node.children || [];
+      const real = kids.filter((k) => k.rest === undefined);
+      if (!real.length) {
+        me.row = row;
+        row += 1;
+      } else {
+        const rows = real.map((k) => {
+          const child = visit(k, depth + 1, [...path, k.move]);
+          child.parent = me;
+          return child.row;
+        });
+        me.row = (rows[0] + rows[rows.length - 1]) / 2;
+      }
+      const rest = kids.find((k) => k.rest !== undefined);
+      if (rest) {
+        items.push({ rest, depth: depth + 1, row, parent: me, path });
+        row += 1;
+      }
+      return me;
+    };
+    visit(tree, 0, []);
+    return { items, rows: Math.max(row, 1) };
+  }
+
+  function moverAt(depth) {
+    return depth % 2 === 1 ? data.to_move : 3 - data.to_move;
+  }
+
+  function onExpectedLine(path, line) {
+    return path.length > 0 && path.length <= line.length
+      && path.every(([r, c], i) => line[i][0] === r && line[i][1] === c);
+  }
+
+  function treeSvg(panel, index) {
+    const tree = treeOf(panel);
+    const { items, rows } = layoutTree(tree);
+    const line = frameOf(panel).line;
+    const total = Math.max(tree.visits, 1);
+    const depths = Math.max(...items.map((it) => it.depth), 1);
+    const width = TREE.left + depths * TREE.col + 110;
+    const height = TREE.top + rows * TREE.row + 6;
+    const at = (it) => [TREE.left + it.depth * TREE.col, TREE.top + it.row * TREE.row + TREE.row / 2];
+    const radius = (visits) => TREE.rmin + (TREE.rmax - TREE.rmin) * Math.sqrt(visits / total);
+    const hoveredPath = state.node && state.node[0] === index ? items[state.node[1]]?.path : null;
+    const out = [];
+    const side = sideName(data.to_move), other = sideName(3 - data.to_move);
+    const heads = [`${side} to move`, `${side} plays`, `${other} replies`, side, other, side];
+    for (let d = 0; d <= depths; d++) {
+      out.push(`<text class="gd-treehead" x="${TREE.left + d * TREE.col}" y="14" text-anchor="${d ? "start" : "middle"}">${heads[d] || ""}</text>`);
+    }
+    // Edges first, so nodes sit on top of them.
+    items.forEach((it) => {
+      if (!it.parent) return;
+      const [x0, y0] = at(it.parent);
+      const [x1, y1] = at(it);
+      const visits = it.rest ? it.rest.visits : it.node.visits;
+      const main = !it.rest && onExpectedLine(it.path, line);
+      const lit = hoveredPath && !it.rest && hoveredPath.length >= it.path.length
+        && it.path.every(([r, c], i) => hoveredPath[i][0] === r && hoveredPath[i][1] === c);
+      const w = 1 + 7 * (visits / total);
+      const mid = (x0 + x1) / 2;
+      out.push(`<path class="gd-edge${main ? " gd-main" : ""}${lit ? " gd-lit" : ""}${it.rest ? " gd-restedge" : ""}" d="M${x0} ${y0} C${mid} ${y0}, ${mid} ${y1}, ${x1 - 6} ${y1}" stroke-width="${w.toFixed(2)}"/>`);
+    });
+    items.forEach((it, i) => {
+      const [x, y] = at(it);
+      if (it.rest) {
+        out.push(`<circle class="gd-restdot" cx="${x}" cy="${y}" r="3"/>`);
+        const moves = it.rest.rest === 1 ? "1 other move" : `${it.rest.rest} other moves`;
+        out.push(`<text class="gd-treelabel gd-muted" x="${x + 9}" y="${y + 4}">${moves}, ${it.rest.visits} simulations</text>`);
+        return;
+      }
+      if (it.depth === 0) {
+        out.push(`<rect class="gd-rootnode" x="${x - 9}" y="${y - 9}" width="18" height="18" rx="3"/>`);
+        out.push(`<text class="gd-treelabel gd-muted" x="${x}" y="${y + 24}" text-anchor="middle">${tree.visits}</text>`);
+        return;
+      }
+      const n = it.node;
+      const r = radius(n.visits);
+      const main = onExpectedLine(it.path, line);
+      const focused = state.node && state.node[0] === index && state.node[1] === i;
+      out.push(`<circle class="gd-node gd-s${moverAt(it.depth)}${main ? " gd-main" : ""}${focused ? " gd-focus" : ""}" data-p="${index}" data-i="${i}" cx="${x}" cy="${y}" r="${r.toFixed(1)}"/>`);
+      const name = squareName(n.move[0], n.move[1], size);
+      out.push(`<text class="gd-treelabel" x="${x + r + 5}" y="${y + 4}"><tspan class="gd-treemove">${name}</tspan> ${n.visits}</text>`);
+      // A wide invisible target, so small nodes are easy to point at.
+      out.push(`<rect class="gd-nodehit" data-p="${index}" data-i="${i}" x="${x - 16}" y="${y - TREE.row / 2}" width="${TREE.col - 24}" height="${TREE.row}"/>`);
+    });
+    return `<svg viewBox="0 0 ${width} ${height}" style="max-width:${width}px" role="img" aria-label="${panel.alt || panel.title}">${out.join("")}</svg>`;
+  }
+
+  function hoveredLine() {
+    if (!state.node) return null;
+    const panel = data.panels[state.node[0]];
+    if (!panel || panel.show !== "tree") return null;
+    const it = layoutTree(treeOf(panel)).items[state.node[1]];
+    return it && !it.rest && it.path.length ? it.path : null;
+  }
+
+  function nodeTip(index, i) {
+    const panel = data.panels[index];
+    const tree = treeOf(panel);
+    const it = layoutTree(tree).items[i];
+    if (!it || it.rest || !it.depth) return [];
+    const n = it.node;
+    const mover = moverAt(it.depth);
+    const parentVisits = it.parent.depth ? it.parent.node.visits : tree.visits;
+    const move = squareName(n.move[0], n.move[1], size);
+    const lines = [`<b>${sideName(mover)} plays ${move}</b>`];
+    if (it.path.length > 1) {
+      lines.push(`After ${it.path.slice(0, -1).map(([r, c]) => squareName(r, c, size)).join(", ")}`);
+    }
+    lines.push(`${n.visits} simulations went this way (${percent(n.visits / Math.max(parentVisits, 1))} of those that got here)`);
+    lines.push(`Value for ${sideName(mover)}: ${signed(n.value)}`);
+    lines.push(`Network's first guess here: ${percent(n.prior)}`);
+    return lines;
+  }
+
   function boardSvg(panel, index) {
+    if (panel.show === "tree") return treeSvg(panel, index);
     if (panel.show === "credit") return creditSvg(panel, index);
     const stops = heatStops(panel.hue, theme);
     const { values, pick } = shares(panel);
-    const line = panel.show === "search" && panel.line !== false ? frameOf(panel).line : [];
+    const hovered = hoveredLine();
+    const line = panel.show === "search" && panel.line !== false
+      ? (hovered || frameOf(panel).line) : [];
     const ghost = new Map(line.map(([r, c], i) => [r * size + c, i]));
     const width = LEFT + size * CELL + 2, height = TOP + size * CELL + BOTTOM;
     const out = [];
@@ -244,6 +380,10 @@ export default function (component) {
 
   function subtitle(panel) {
     if (panel.show === "credit") return panel.subtitle || "";
+    if (panel.show === "tree") {
+      const frame = frameOf(panel);
+      return `${frame.sims} of ${data.models[panel.model].budget} simulations. Hover a branch to see it on the board`;
+    }
     if (panel.show === "prior" || !panel.progress) return panel.subtitle || "";
     const frame = frameOf(panel);
     const budget = data.models[panel.model].budget;
@@ -286,6 +426,13 @@ export default function (component) {
   function render() {
     panelsEl.innerHTML = data.panels
       .map((panel, i) => {
+        if (panel.show === "tree") {
+          return `<section class="gd-panel gd-treepanel">
+          <header><h3>${panel.title}</h3><p>${subtitle(panel)}</p></header>
+          <div class="gd-svg gd-treesvg" tabindex="0" data-p="${i}" data-kind="tree" aria-label="${panel.title}. Up and down arrows move between branches.">${boardSvg(panel, i)}</div>
+          <footer><span class="gd-key"><i class="gd-treekey"></i> size and line width: simulations</span><span class="gd-key"><i class="gd-treekey gd-main"></i> expected line</span><span class="gd-key">numbers: simulations through that move</span></footer>
+        </section>`;
+        }
         if (panel.show === "credit") {
           const against = heatStops("against", theme).slice().reverse();
           const support = heatStops("support", theme);
@@ -325,6 +472,7 @@ export default function (component) {
     });
     if (progress) progress.querySelector("input").value = state.frame;
     if (state.cursor) showTip();
+    if (state.node) showNodeTip();
   }
 
   function stop() {
@@ -347,6 +495,45 @@ export default function (component) {
       remember();
       redrawBoards();
     }, REPLAY_MS / frameCount);
+  }
+
+  function placeTip(target) {
+    const host = root.getBoundingClientRect();
+    const box = target.getBoundingClientRect();
+    const left = Math.min(Math.max(4, box.left - host.left + box.width / 2 - tip.offsetWidth / 2), host.width - tip.offsetWidth - 4);
+    const above = box.top - host.top - tip.offsetHeight - 6;
+    tip.style.left = `${left}px`;
+    tip.style.top = `${above < 0 ? box.bottom - host.top + 6 : above}px`;
+  }
+
+  function showNodeTip() {
+    const [index, i] = state.node;
+    const lines = nodeTip(index, i);
+    const target = panelsEl.querySelector(`.gd-node[data-p="${index}"][data-i="${i}"]`);
+    if (!lines.length || !target) {
+      tip.hidden = true;
+      return;
+    }
+    tip.innerHTML = lines.join("<br>");
+    tip.hidden = false;
+    placeTip(target);
+  }
+
+  function setNode(next, announce) {
+    state.node = next;
+    redrawSvgs();
+    if (next) {
+      showNodeTip();
+      if (announce && !tip.hidden) live.textContent = tip.innerText.replace(/\n/g, ". ");
+    } else if (!state.cursor) {
+      tip.hidden = true;
+    }
+  }
+
+  function redrawSvgs() {
+    panelsEl.querySelectorAll(".gd-panel").forEach((el, i) => {
+      el.querySelector(".gd-svg").innerHTML = boardSvg(data.panels[i], i);
+    });
   }
 
   function showTip() {
@@ -384,19 +571,53 @@ export default function (component) {
   }
 
   const onMove = (e) => {
+    const node = e.target.closest?.(".gd-node, .gd-nodehit");
+    if (node) {
+      const next = [Number(node.dataset.p), Number(node.dataset.i)];
+      if (state.cursor) setCursor(null, false);
+      if (!state.node || next.some((v, i) => v !== state.node[i])) setNode(next, false);
+      return;
+    }
+    if (state.node && !e.target.closest?.(".gd-treesvg")) setNode(null, false);
     const hit = e.target.closest?.(".gd-hit");
     if (!hit) return;
     const next = [Number(hit.dataset.p), Number(hit.dataset.r), Number(hit.dataset.c)];
     if (!state.cursor || next.some((v, i) => v !== state.cursor[i])) setCursor(next, false);
   };
-  const onLeave = () => setCursor(null, false);
+  const onLeave = () => {
+    setCursor(null, false);
+    if (state.node) setNode(null, false);
+  };
   const onClick = (e) => {
+    const node = e.target.closest?.(".gd-node, .gd-nodehit");
+    if (node) {
+      // Clicking a first move plays it, as clicking its square on a board does.
+      const it = layoutTree(treeOf(data.panels[Number(node.dataset.p)])).items[Number(node.dataset.i)];
+      if (it && !it.rest && it.depth === 1) playSquare(it.node.move[0], it.node.move[1]);
+      return;
+    }
     const hit = e.target.closest?.(".gd-hit");
     if (hit) playSquare(Number(hit.dataset.r), Number(hit.dataset.c));
   };
   const onKey = (e) => {
     const holder = e.target.closest?.(".gd-svg");
     if (!holder) return;
+    if (holder.dataset.kind === "tree") {
+      const index = Number(holder.dataset.p);
+      const items = layoutTree(treeOf(data.panels[index])).items;
+      const real = items.map((it, i) => [it, i]).filter(([it]) => !it.rest && it.depth > 0).map(([, i]) => i);
+      if (!real.length) return;
+      const now = state.node && state.node[0] === index ? real.indexOf(state.node[1]) : -1;
+      const move = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (move) {
+        e.preventDefault();
+        const next = real[Math.max(0, Math.min(real.length - 1, now + (now < 0 ? 1 : move)))];
+        setNode([index, next], true);
+      } else if (e.key === "Escape") {
+        setNode(null, false);
+      }
+      return;
+    }
     const index = Number(holder.dataset.p);
     const start = shares(data.panels[index]).pick || [Math.floor(size / 2), Math.floor(size / 2)];
     let [, r, c] = state.cursor && state.cursor[0] === index ? state.cursor : [index, ...start];

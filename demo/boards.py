@@ -48,6 +48,7 @@ def model_payload(snapshots: Sequence[Snapshot]) -> dict:
                     None if np.isnan(v) else round(float(v), 3) for v in s.move_value.ravel()
                 ],
                 "line": [list(m) for m in s.line],
+                "tree": s.tree,
             }
             for s in snapshots
         ],

@@ -281,3 +281,97 @@
   border-radius: 50%;
   border: 1.5px dashed var(--ink);
 }
+
+/* Search tree panel */
+.gd-panel.gd-treepanel {
+  flex-basis: 100%;
+  max-width: none;
+}
+.gd-treesvg {
+  overflow-x: auto;
+}
+/* Below this width the labels would shrink past reading size: scroll sideways instead. */
+.gd-treesvg svg {
+  width: 100%;
+  min-width: 640px;
+}
+.gd-treehead {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.gd-edge {
+  fill: none;
+  stroke: var(--edge, #c3c2b7);
+  stroke-linecap: round;
+}
+.gd-root[data-theme="dark"] .gd-edge {
+  --edge: #4a4a45;
+}
+.gd-edge.gd-main {
+  stroke: #de5412;
+}
+.gd-root[data-theme="dark"] .gd-edge.gd-main {
+  stroke: #e36f42;
+}
+.gd-edge.gd-lit {
+  stroke: var(--ink);
+}
+.gd-edge.gd-restedge {
+  stroke-dasharray: 2 3;
+}
+.gd-node.gd-s1 {
+  fill: var(--stone-black);
+  stroke: var(--stone-black-ring);
+  stroke-width: 1.5;
+}
+.gd-node.gd-s2 {
+  fill: var(--stone-white);
+  stroke: var(--stone-white-ring);
+  stroke-width: 1.5;
+}
+.gd-node.gd-main {
+  stroke: #de5412;
+  stroke-width: 2.5;
+}
+.gd-node.gd-focus {
+  stroke: var(--ink);
+  stroke-width: 3;
+}
+.gd-nodehit {
+  fill: transparent;
+  cursor: pointer;
+}
+.gd-rootnode {
+  fill: var(--grid);
+  stroke: var(--muted);
+}
+.gd-restdot {
+  fill: var(--muted);
+}
+.gd-treelabel {
+  fill: var(--ink-2);
+  font-size: 11.5px;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  /* A halo in the page colour keeps labels readable where they cross an edge. */
+  paint-order: stroke;
+  stroke: var(--surface);
+  stroke-width: 4px;
+  stroke-linejoin: round;
+}
+.gd-treelabel.gd-muted {
+  fill: var(--muted);
+}
+.gd-treemove {
+  fill: var(--ink);
+  font-weight: 650;
+}
+.gd-treekey {
+  display: inline-block;
+  width: 22px;
+  height: 0;
+  border-top: 3px solid #c3c2b7;
+}
+.gd-treekey.gd-main {
+  border-top-color: #de5412;
+}

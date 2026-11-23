@@ -77,6 +77,11 @@ randomisation check; on the cycle-1 network all fall below the distance ranking 
 faithful to it. Shapley values come out best. The demo page shows the chosen method's map with
 its measured score, and `docs/REPORT.md` summarises the whole project.
 
+### Search tree on the page (2026-11-23)
+The demo draws the busiest part of the search tree, one column per move ahead, growing with the
+replay; hovering a branch shows it on the board. This completes the three demo steps agreed on
+2026-11-23.
+
 ### Closed out
 Moved to `docs/archive/`: the review, the training-length calibration runs, and the three
 pre-audit write-ups that were still open (the tau/Dirichlet sweep, arena trajectory

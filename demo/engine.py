@@ -92,6 +92,7 @@ class Snapshot:
     net_value: float  # the network's value of the position, no search
     search_value: float | None  # the search's value of the position, None before it starts
     line: tuple[Move, ...]  # most-searched move, most-searched reply, ...
+    tree: dict | None = None  # the busiest part of the search tree, see Analysis.tree
 
     @property
     def done(self) -> bool:
@@ -208,7 +209,53 @@ class Analysis:
             net_value=float(self.net_value),
             search_value=float(root.Q) if root.n_visits else None,
             line=self._line(),
+            tree=self.tree(),
         )
+
+    def tree(
+        self,
+        depth: int = 4,
+        widths: tuple[int, ...] = (5, 3, 2, 2),
+        min_share: float = 0.02,
+        rest_share: float = 0.05,
+    ) -> dict:
+        """The busiest part of the search tree, as nested dicts, for drawing.
+
+        The root is ``{"visits", "children"}`` with ``visits`` the simulations so far. Every
+        other node is ``{"move", "visits", "value", "prior", "children"}``, where ``value`` is
+        the search's value of the move for the player who made it (+1 a sure win, the sign
+        convention of the candidate table). At depth ``d`` (0 = the root's children) a node
+        keeps at most ``widths[d]`` children, most visited first, and only those with at
+        least ``min_share`` of the budget (and at least 2 visits). Children left out are
+        summed into one last entry ``{"rest": how many, "visits": their visits}``, but only
+        when together they got at least ``rest_share`` of the simulations so far: smaller
+        remainders would add rows without adding information.
+        """
+        threshold = max(2, int(min_share * self.budget))
+        rest_threshold = max(threshold, rest_share * self.simulations)
+
+        def walk(node, level: int) -> list[dict]:
+            if level >= depth or not node.children:
+                return []
+            ranked = sorted(node.children.items(), key=lambda kv: (-kv[1].n_visits, -kv[1].P))
+            width = widths[min(level, len(widths) - 1)]
+            kept = [(move, child) for move, child in ranked[:width] if child.n_visits >= threshold]
+            rest = [child for _, child in ranked[len(kept) :] if child.n_visits]
+            entries: list[dict] = [
+                {
+                    "move": [int(move[0]), int(move[1])],
+                    "visits": int(child.n_visits),
+                    "value": round(-float(child.Q), 3),
+                    "prior": round(float(child.P), 4),
+                    "children": walk(child, level + 1),
+                }
+                for move, child in kept
+            ]
+            if rest and sum(c.n_visits for c in rest) >= rest_threshold:
+                entries.append({"rest": len(rest), "visits": int(sum(c.n_visits for c in rest))})
+            return entries
+
+        return {"visits": self.simulations, "children": walk(self.mcts.root, 0)}
 
     def _line(self) -> tuple[Move, ...]:
         line: list[Move] = []

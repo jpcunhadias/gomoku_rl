@@ -42,6 +42,7 @@ Whether the agent is *right* is then visible instead of assumed.
 | First guess (blue board) | Share of the network's policy on each empty square | One forward pass, masked to legal moves and renormalised, as the search sees it |
 | After search (orange board) | Share of the simulations that started with each move | Root children's visit counts in `mcts/mcts.py` |
 | Numbered stones | The expected line: most-searched move, most-searched reply, and so on | The same tree. It stops at six moves, or where a reply has fewer visits than 1/50 of the budget (at least 3) |
+| The search tree | The busiest branches of the search, one column per move ahead: node size and line width by simulations, the expected line in orange, the moves that did not make the cut counted as "other moves". It grows with the replay. Hovering a branch draws it on the "After search" board; clicking a first move plays it; arrow keys move between branches | The same tree, read at every recorded step (`Analysis.tree`). Below the root, a node keeps at most 5, 3, 2, 2 children at successive depths, each with at least 2% of the budget |
 | Search slider and "Replay the search" | The orange board after every 1/16 of the budget | Snapshots taken while the search ran; the replay shows them again, it is not a second search |
 | Marked squares ("win", "block", "threat", "forced", "stops") and the sentence under the boards | What the rules settle: a one-move win, a forced block, a lost position, the moves that start a forced win with fours, the moves that stop the opponent's (marked when there are at most 8). The sentence spells out the forced line | `game.threats.position_facts`, the rules only; see "The solver" below |
 | Squares it searched most | First guess, search share and the search's value per move | The value is `-child.Q`: a child's Q is kept for the player who moves next |
@@ -202,7 +203,6 @@ What this supports, and what it does not:
 
 ## Not in this version
 
-- **The search tree as a tree.** Only the root's children and one line are shown.
 - **Forced wins built with open threes.** The solver only follows chains of fours.
 - **Marking the winning five** on a finished game.
 - **Comparing two seeds** side by side; only cycles of one seed are compared.
@@ -225,5 +225,4 @@ What this supports, and what it does not:
    Open threes are left for later.
 2. ~~**Attribution methods, scored.**~~ Done: `ATTRIBUTION_EVAL.md`, and the "why" section of
    the page.
-3. **The search tree as a tree.** The main branches with their visits and values, growing
-   during the replay. Not started; it adds no evidence, only a view.
+3. ~~**The search tree as a tree.**~~ Done: "The search tree" on the page.

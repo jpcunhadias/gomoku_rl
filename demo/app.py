@@ -905,6 +905,13 @@ def main() -> None:
                     "title": "After search",
                     "scale": "of the simulations",
                 },
+                {
+                    "model": 0,
+                    "show": "tree",
+                    "title": "The search tree",
+                    "alt": "The busiest branches of the search, as a tree from the current "
+                    "position: one column per move ahead, node size by simulations.",
+                },
             ],
             interactive=True,
             animate=True,

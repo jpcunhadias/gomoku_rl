@@ -385,3 +385,54 @@ def test_the_committed_attribution_scores_match_the_evaluation():
     assert round(scores["networks"]["s2c8"]["shapley"]["auroc"]["mean"], 2) == 0.95
     assert round(scores["networks"]["s2c8"]["nearest"]["auroc"]["mean"], 2) == 0.78
     assert round(scores["networks"]["random"]["shapley"]["auroc"]["mean"], 2) == 0.49
+
+
+def tree_nodes(node):
+    for child in node["children"]:
+        if "rest" not in child:
+            yield child
+            yield from tree_nodes(child)
+
+
+def test_the_tree_is_the_busiest_part_of_the_real_search():
+    moves = BLACK_WINS_AT_E4[:6]
+    analysis = Analysis(UniformEvaluator(), moves, simulations=300)
+    final = analysis.step(300)
+    tree = final.tree
+    assert tree["visits"] == 300
+    # Below every node, children are the most visited first, and what is left out is counted.
+    root = analysis.mcts.root
+
+    def check(entry, node, depth, widths=(5, 3, 2, 2)):
+        kids = entry["children"]
+        real = [k for k in kids if "rest" not in k]
+        assert len(real) <= widths[depth] if depth < 4 else not real
+        visits = [k["visits"] for k in real]
+        assert visits == sorted(visits, reverse=True)
+        for k in real:
+            child = node.children[tuple(k["move"])]
+            assert k["visits"] == child.n_visits and k["visits"] >= 6  # 2% of 300
+            assert k["value"] == pytest.approx(-child.Q, abs=1e-3)
+            check(k, child, depth + 1)
+        rest = [k for k in kids if "rest" in k]
+        if rest:
+            shown = sum(visits)
+            assert rest[0]["visits"] == sum(c.n_visits for c in node.children.values()) - shown
+
+    check(tree, root, 0)
+    # The first branch at every level is the expected line, as far as the tree goes.
+    branch, path = tree, []
+    while [k for k in branch["children"] if "rest" not in k]:
+        branch = branch["children"][0]
+        path.append(tuple(branch["move"]))
+    assert tuple(path) == final.line[: len(path)] and path
+
+
+def test_the_tree_grows_with_the_search_and_travels_with_each_frame():
+    snapshots = list(analyse(UniformEvaluator(), BLACK_WINS_AT_E4[:6], simulations=200, chunk=50))
+    sizes = [sum(1 for _ in tree_nodes(s.tree)) for s in snapshots]
+    assert sizes[0] == 0 and sizes[-1] > 0
+    assert [s.tree["visits"] for s in snapshots] == [0, 50, 100, 150, 200]
+    payload = model_payload(snapshots)
+    assert [f["tree"]["visits"] for f in payload["frames"]] == [0, 50, 100, 150, 200]
+    json.dumps(payload)

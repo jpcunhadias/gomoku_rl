@@ -69,8 +69,9 @@ once per colour, scored with draws as half, with an interval over opening pairs.
 `make demo` opens a local page (`current/EXPLAIN_DEMO.md`). It shows only quantities the move
 is actually chosen from: the network's policy (blue), the share of simulations that went
 through each move (orange) with a replay of the search, the most-searched line, the value
-before and after search over the whole game, and the same position searched by cycles 1, 4
-and 8. A test checks that the page's visit counts are exactly the match player's.
+before and after search over the whole game, the busiest part of the search tree growing as
+the search runs, and the same position searched by cycles 1, 4 and 8. A test checks that the
+page's visit counts are exactly the match player's.
 
 Next to these it shows what the rules settle, from the solver below: a win now, a block, a
 forced win with its line spelled out, or a forced win the opponent threatens and the moves

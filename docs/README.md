@@ -55,13 +55,15 @@ solver's answer key on 600 positions and four networks (`current/ATTRIBUTION_EVA
 page shows the best one with its measured score. The whole project is summarised in
 `REPORT.md`.
 
+The page also draws the search tree, growing with the replay (2026-11-23), which completes the
+three demo steps agreed on 2026-11-23.
+
 **What could come next** (none of it started)
 
-1. The search tree drawn as a tree on the page (`current/EXPLAIN_DEMO.md`); it adds a view,
-   not evidence.
-2. Redoing the attribution analysis on the corrected models, this time checked against threats
-   that can be computed from the board.
-3. Further tuning of the agent (tactical input planes, longer runs;
+1. Widening the answer key: threats built with open threes in the solver, and the attribution
+   scoring repeated on the other two seeds and on the value head (`current/ATTRIBUTION_EVAL.md`,
+   Limits).
+2. Further tuning of the agent (tactical input planes, longer runs;
    `current/NEXT_IMPROVEMENTS_LITERATURE.md`). Only worth it if a stronger agent is needed.
 
 **Tools added along the way**: `make anchors`, `make calibrate`, `scripts/run_baseline_seed.sh`
