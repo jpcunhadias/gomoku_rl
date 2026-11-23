@@ -35,12 +35,20 @@ The diagnosis of the agent is finished: it works, it improves every cycle, and t
 questions about it (training length, the value head, its overconfidence) have answers in
 `current/BASELINE_RUN.md`. Nothing blocks using these models.
 
+**The demo (first version, 2026-11-23)**
+
+The project's original aim was a visual demo that explains the agent. A first version exists:
+`make demo` opens a page with live play, the network's first guess next to what the search
+visited, a replay of the search, the expected line, the value over the game, and the same
+position seen by cycles 1, 4 and 8. It shows only numbers the move is actually chosen from,
+and marks one-move wins and forced blocks worked out from the rules, so the agent's view can
+be held against something that is certainly true. See `current/EXPLAIN_DEMO.md`, which also
+lists what this version leaves out.
+
 **What could come next** (none of it started)
 
-1. The project's original aim: a visual demo that explains the agent - live play, the policy
-   prior next to what the search actually visited, the expected line, the value over the game,
-   and the same position seen by cycle 1, 4 and 8. The 24 rated checkpoints are what make the
-   last part possible.
+1. The three next steps for the demo agreed in `current/EXPLAIN_DEMO.md`: deeper facts from
+   the rules, attribution methods scored against them, the search tree as a tree.
 2. Redoing the attribution analysis on the corrected models, this time checked against threats
    that can be computed from the board.
 3. Further tuning of the agent (tactical input planes, longer runs;
@@ -49,13 +57,14 @@ questions about it (training length, the value head, its overconfidence) have an
 **Tools added along the way**: `make anchors`, `make calibrate`, `scripts/run_baseline_seed.sh`
 and `scripts/run_matches.sh` (runs), `scripts/summarise_matches.py` (tables and ratings),
 `scripts/value_report.py` (value head), `scripts/learning_curve.py`, and
-`--self_play_workers N` for self-play on several cores, `--candidate_value_scale` in the arena.
+`--self_play_workers N` for self-play on several cores, `--candidate_value_scale` in the arena,
+`make demo`.
 
 ## How the pipeline was corrected (2026-11-21)
 
 **Everything from here down to "Workflow" describes work done before or during the correction.**
-The write-ups it points to are in `archive/` now; only `current/BASELINE_RUN.md` and
-`current/NEXT_IMPROVEMENTS_LITERATURE.md` are live.
+The write-ups it points to are in `archive/` now; only `current/BASELINE_RUN.md`,
+`current/NEXT_IMPROVEMENTS_LITERATURE.md` and `current/EXPLAIN_DEMO.md` are live.
 A full review
 (`archive/PROJECT_REVIEW_2026-11-21.md`) found that MCTS selection used the wrong value sign:
 it maximised each child's Q, which is stored from the opponent's point of view, so the search

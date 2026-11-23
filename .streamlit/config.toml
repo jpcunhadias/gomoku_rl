@@ -1,0 +1,33 @@
+# Theme for the demo page (demo/app.py). The accent is a neutral ink on purpose: on that page
+# blue means "the network's guess" and orange means "the search", and green and red are kept
+# for pass/fail marks, so no control should wear any of them. The page uses no
+# type="primary" buttons: Streamlit puts white text on them, which this accent cannot carry
+# in dark mode.
+
+[theme]
+baseRadius = "0.5rem"
+showWidgetBorder = true
+
+[theme.light]
+backgroundColor = "#f9f9f7"
+secondaryBackgroundColor = "#efeee9"
+textColor = "#1b1b1a"
+primaryColor = "#2f2e2b"
+borderColor = "#d6d5cc"
+greenColor = "#006300"
+redColor = "#c2352b"
+
+[theme.dark]
+backgroundColor = "#0f0f0e"
+secondaryBackgroundColor = "#1c1c1a"
+textColor = "#f0efec"
+primaryColor = "#e4e2da"
+borderColor = "#3a3a35"
+greenColor = "#2fb344"
+redColor = "#f0766b"
+
+[client]
+toolbarMode = "viewer"
+
+[browser]
+gatherUsageStats = false

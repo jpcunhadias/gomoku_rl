@@ -1,0 +1,26 @@
+[
+ {
+  "title": "A win the first guess misses",
+  "about": "From the rating matches: seed 2 cycle 4 (Black) against seed 2 cycle 8, after 20 moves. Black can win at once at F1. With the cycle 8 model of seed 2, the network's first guess is G4 and 400 simulations find the win; 100 simulations do not, and neither does the cycle 1 model.",
+  "ply": 20,
+  "moves": ["C6", "G5", "E4", "D5", "D4", "E5", "F5", "F4", "D3", "G6", "C2", "B1", "C4", "C5", "B4", "A4", "B5", "G3", "E2", "A6", "F1"]
+ },
+ {
+  "title": "A threat that has to be blocked",
+  "about": "From the rating matches: seed 3 cycle 8 (Black) against seed 2 cycle 8, after 11 moves. Black has four on the C file and wins at C6 unless White plays there. With the cycle 8 model of seed 2, the first guess is G7 and the search blocks; the cycle 1 model does not block.",
+  "ply": 11,
+  "moves": ["C7", "B7", "D6", "E5", "C5", "D4", "B4", "E7", "C3", "F6", "C4", "C6", "E4", "G7", "H8", "C2", "D3", "F5", "B5", "E2", "B3", "G5", "B2", "B1", "B6"]
+ },
+ {
+  "title": "An open position, nothing forced",
+  "about": "From the rating matches: seed 2 cycle 4 (Black) against seed 2 cycle 8, after 4 moves. Drag the search slider under the boards: with the cycle 8 model of seed 2, the most-searched move after 50 simulations is still the first guess, F6; by 400 it is D5.",
+  "ply": 4,
+  "moves": ["C7", "E6", "E5", "D6", "F6", "D4", "D5", "C5", "E4", "E3", "F3", "F2", "F4", "G1"]
+ },
+ {
+  "title": "A threat the agent does not see",
+  "about": "From the rating matches: seed 2 cycle 8 (Black) against seed 3 cycle 8, after 21 moves. Black wins at D8 unless White blocks there. The cycle 8 model of seed 2 does not block, with 400 simulations or with 1600, and it expects Black's next move to be somewhere else as well. In the game itself neither side noticed: Black only played D8 on move 29.",
+  "ply": 21,
+  "moves": ["D5", "B7", "E5", "C5", "D4", "D6", "E4", "B4", "E7", "E6", "F6", "C3", "F5", "C6", "G5", "H5", "G7", "H8", "H4", "B6", "A6", "C2", "C4", "F4", "D3", "D2", "G6", "H7", "D8"]
+ }
+]

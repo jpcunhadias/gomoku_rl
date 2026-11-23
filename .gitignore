@@ -20,3 +20,7 @@ debug/debug_outputs/
 .gemini
 .geminiignore
 GEMINI.md
+
+# The three weights-only files the demo page ships with (scripts/export_demo_weights.py).
+# Everything else that ends in .pth stays out of the repository.
+!demo/weights/*.pth

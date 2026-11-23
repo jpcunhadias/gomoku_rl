@@ -37,7 +37,7 @@ PREV_MODEL_LAST := checkpoints/models/c1_cycle$(PREV_CYCLE)_last.pth
 ARGS ?=
 
 .PHONY: help lint lint-fix format format-all clean all \
-        self-play train analyze debug arena anchors calibrate test
+        self-play train analyze debug arena anchors calibrate test demo
 
 # Set PYTHONPATH to current directory (project root)
 export PYTHONPATH := $(shell pwd)
@@ -57,8 +57,11 @@ help:
 	@echo "    make anchors [CYCLE=N]                              # one cycle vs random / tactical / search"
 	@echo "    make calibrate [CYCLE=N]                            # how many training passes this buffer supports"
 	@echo ""
+	@echo "  Demo:"
+	@echo "    make demo           # Open the page that shows how the agent picks a move"
+	@echo ""
 	@echo "  Code Quality:"
-	@echo "    make test           # Run the test suite (uv run pytest)"
+	@echo "    make test           # Run the test suite, the demo page's included"
 	@echo "    make lint           # Check code with ruff"
 	@echo "    make lint-fix       # Auto-fix linting issues"
 	@echo "    make format         # Format code with ruff"
@@ -137,8 +140,16 @@ calibrate:
 	  --out checkpoints/calibration/c$(CYCLE)/training_length.json \
 	  $(ARGS)
 
+# The page that shows what the agent's choice is made of: the network's guess, the search,
+# the expected line. Reads checkpoints from checkpoints/server_baseline_2026-11-21/models or
+# checkpoints/models, else the three kept in demo/weights; point it elsewhere with
+# GOMOKU_DEMO_MODELS=/path/to/models.
+demo:
+	uv run --group demo streamlit run demo/app.py
+
+# The demo group is included so the page's own smoke test runs instead of being skipped.
 test:
-	uv run pytest
+	uv run --group demo pytest
 
 # --- Code Quality ---
 lint:

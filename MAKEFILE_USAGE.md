@@ -61,6 +61,14 @@ make calibrate CYCLE=1
 make calibrate CYCLE=1 ARGS="--max_passes 8 --anchor_passes 1,2,4,8 --openings 30"
 ```
 
+### Demo
+
+**Open the page that shows how the agent picks a move** (in the browser, at `localhost:8501`):
+```bash
+make demo
+GOMOKU_DEMO_MODELS=/path/to/models make demo   # checkpoints somewhere else
+```
+
 ### Code Quality
 
 **Check linting**:

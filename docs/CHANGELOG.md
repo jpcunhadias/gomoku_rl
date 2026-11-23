@@ -53,6 +53,13 @@ of cycles and of the three final models (159 matches, 13,320 games).
 `scripts/summarise_matches.py`, `scripts/value_report.py`, `scripts/learning_curve.py`,
 `--self_play_workers N` (self-play on several cores), `--candidate_value_scale` (arena).
 
+### Demo, first version (2026-11-23, `docs/current/EXPLAIN_DEMO.md`)
+`make demo` opens a page that shows what a move is made of: the network's first guess next to
+the search's visits, a replay of the search, the expected line, the value over the game, and
+the same position at three stages of training. It shows only quantities the move is chosen
+from, beside one-move wins and forced blocks worked out from the rules. No attribution method
+is on it yet.
+
 ### Closed out
 Moved to `docs/archive/`: the review, the training-length calibration runs, and the three
 pre-audit write-ups that were still open (the tau/Dirichlet sweep, arena trajectory

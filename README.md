@@ -34,6 +34,25 @@ playing strength: the search had the value sign the wrong way round, among other
 audit, its evidence and the fixes are in
 [`docs/archive/PROJECT_REVIEW_2026-11-21.md`](docs/archive/PROJECT_REVIEW_2026-11-21.md).
 
+## Demo
+
+A page that shows what the agent's move is made of: the network's first guess (blue) next to
+where its search actually went (orange), the line it expects, its value estimate over the
+game, and the same position seen by an early, a middle and the final checkpoint. You can play
+against it, step through a saved game, or let it play itself.
+
+![The demo page: the network's first guess misses a win that the search finds](docs/img/demo.png)
+
+```bash
+make demo   # or: uv run --group demo streamlit run demo/app.py
+```
+
+It runs from a fresh clone with the three checkpoints kept in `demo/weights/` (one seed at
+cycles 1, 4 and 8, weights only). A full set in `checkpoints/models/`, or in the folder named
+by `GOMOKU_DEMO_MODELS`, is used instead when present. What each part shows and where its
+numbers come from:
+[`docs/current/EXPLAIN_DEMO.md`](docs/current/EXPLAIN_DEMO.md).
+
 ## Requirements
 
 - [`uv`](https://docs.astral.sh/uv/) — this project is managed with `uv`, not raw `pip`/`venv`
@@ -71,6 +90,7 @@ gomoku_rl/
 ├── configs/          # One file per training config (see "Configuration files" below)
 ├── scripts/          # arena.py, held-out calibration check, buffer/exploration analysis
 ├── debug/            # Per-checkpoint diagnostics: value/policy head, MCTS target entropy
+├── demo/             # The page that shows how the agent picks a move (make demo)
 ├── utils/            # Cycle-aware path resolution, seeding
 ├── tests/            # pytest suite
 ├── docs/             # Project status, changelog, investigation write-ups (start here)
@@ -184,10 +204,13 @@ make all          # lint-fix + format
 ## Testing
 
 ```bash
-make test                          # or: uv run pytest
+make test                          # or: uv run --group demo pytest
 uv run pytest tests/test_mcts.py   # a single file
 uv run pytest --cov=.              # with coverage
 ```
+
+Plain `uv run pytest` works too; it skips the one test file that runs the demo page, because
+Streamlit is only installed with the `demo` dependency group.
 
 ## Checkpoints and artifacts
 
@@ -197,6 +220,8 @@ Server-only, gitignored:
 - `checkpoints/buffers/replay_c1_cycle{N}.pkl`
 - `checkpoints/arena/arena_c{X}_vs_c{Y}.json`, `arena_c{X}_vs_{random,tactical,search}.json`
 - `logs/` — training logs and JSONL game records
+
+In the repository: `demo/weights/`, three weights-only checkpoints (1.6 MB each) for the demo page.
 
 ## License
 

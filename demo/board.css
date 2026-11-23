@@ -1,0 +1,254 @@
+.gd-root {
+  --ink: #0b0b0b;
+  --ink-2: #52514e;
+  --muted: #6f6d68;
+  --surface: #fcfcfb;
+  --grid: #dddcd4;
+  --stone-black: #1b1b1a;
+  --stone-black-ring: #1b1b1a;
+  --stone-white: #ffffff;
+  --stone-white-ring: #52514e;
+  position: relative;
+  font-family: var(--st-font, system-ui, -apple-system, "Segoe UI", sans-serif);
+  color: var(--ink);
+}
+.gd-root[data-theme="dark"] {
+  --ink: #f0efec;
+  --ink-2: #c3c2b7;
+  --muted: #a3a199;
+  --surface: #1a1a19;
+  --grid: #34342f;
+  --stone-black: #0b0b0b;
+  --stone-black-ring: #8f8d85;
+  --stone-white: #f4f3ee;
+  --stone-white-ring: #f4f3ee;
+}
+
+.gd-panels {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 20px 28px;
+}
+.gd-panel {
+  flex: 1 1 260px;
+  max-width: 500px;
+  min-width: 0;
+}
+.gd-compact .gd-panel {
+  flex-basis: 200px;
+  max-width: 340px;
+}
+.gd-panel header {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 2px 10px;
+  margin: 0 0 6px 20px;
+}
+.gd-panel h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.3;
+}
+.gd-panel header p {
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.gd-svg {
+  border-radius: 6px;
+  outline: none;
+}
+.gd-svg:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 3px;
+}
+.gd-svg svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  user-select: none;
+}
+
+.gd-board {
+  fill: var(--grid);
+}
+.gd-axis {
+  fill: var(--muted);
+  font-size: 11px;
+}
+.gd-stone.gd-s1 {
+  fill: var(--stone-black);
+  stroke: var(--stone-black-ring);
+  stroke-width: 1.5;
+}
+.gd-stone.gd-s2 {
+  fill: var(--stone-white);
+  stroke: var(--stone-white-ring);
+  stroke-width: 1.5;
+}
+.gd-last.gd-s1 {
+  fill: #ffffff;
+}
+.gd-last.gd-s2 {
+  fill: #1b1b1a;
+}
+.gd-pick {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+.gd-mark {
+  fill: none;
+  stroke-width: 1.25;
+  stroke-dasharray: 3 2.5;
+}
+.gd-markword {
+  font-size: 9.5px;
+  font-weight: 650;
+}
+.gd-share {
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.gd-share.gd-low {
+  font-size: 9.5px;
+}
+.gd-ghost.gd-s1 {
+  fill: var(--stone-black);
+  stroke: #ffffff;
+  stroke-width: 1.25;
+}
+.gd-ghost.gd-s2 {
+  fill: var(--stone-white);
+  stroke: #1b1b1a;
+  stroke-width: 1.25;
+}
+.gd-ghostnum {
+  font-size: 12px;
+  font-weight: 700;
+}
+.gd-ghostnum.gd-s1 {
+  fill: #ffffff;
+}
+.gd-ghostnum.gd-s2 {
+  fill: #1b1b1a;
+}
+.gd-hit {
+  fill: transparent;
+}
+.gd-interactive .gd-hit {
+  cursor: pointer;
+}
+.gd-cursor {
+  fill: none;
+  stroke: var(--ink);
+  stroke-width: 1.5;
+  pointer-events: none;
+}
+
+.gd-panel footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  margin: 6px 2px 0 20px;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+}
+.gd-panel footer[hidden] {
+  display: none;
+}
+.gd-scale {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gd-scale i {
+  display: inline-block;
+  width: 84px;
+  height: 8px;
+  border-radius: 4px;
+  box-shadow: inset 0 0 0 1px var(--grid);
+}
+.gd-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.gd-keydot {
+  display: inline-grid;
+  place-items: center;
+  width: 16px;
+  height: 16px;
+  border-radius: 50%;
+  background: var(--stone-black);
+  box-shadow: 0 0 0 1px var(--stone-black-ring);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  font-style: normal;
+}
+
+.gd-progress {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  margin: 14px 0 0 20px;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
+.gd-progress[hidden] {
+  display: none;
+}
+.gd-progress button {
+  font: inherit;
+  color: var(--ink);
+  background: transparent;
+  border: 1px solid var(--st-border-color, var(--grid));
+  border-radius: var(--st-button-radius, 8px);
+  padding: 4px 12px;
+  min-width: 9.5em;
+  cursor: pointer;
+}
+.gd-progress button:hover {
+  border-color: var(--ink);
+}
+.gd-progress button:focus-visible,
+.gd-progress input:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 2px;
+}
+.gd-progress input {
+  flex: 1 1 160px;
+  max-width: 320px;
+  accent-color: var(--ink);
+}
+
+.gd-tip {
+  position: absolute;
+  z-index: 5;
+  max-width: 260px;
+  padding: 7px 10px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--surface);
+  font-size: 0.8rem;
+  line-height: 1.45;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+.gd-tip[hidden] {
+  display: none;
+}
+.gd-live {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
