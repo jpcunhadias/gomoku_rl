@@ -23,7 +23,13 @@ import altair as alt  # noqa: E402
 import pandas as pd  # noqa: E402
 import streamlit as st  # noqa: E402
 
-from demo.boards import boards, boards_payload, empty_model, model_payload  # noqa: E402
+from demo.boards import (  # noqa: E402
+    boards,
+    boards_payload,
+    empty_model,
+    fact_marks,
+    model_payload,
+)
 from demo.engine import (  # noqa: E402
     BLACK,
     WHITE,
@@ -33,7 +39,6 @@ from demo.engine import (  # noqa: E402
     move_name,
     parse_move,
     value_for_black,
-    winning_moves,
 )
 from demo.models import (  # noqa: E402
     MODELS_ENV,
@@ -43,6 +48,12 @@ from demo.models import (  # noqa: E402
     load_evaluator,
     models_dir,
     training_stages,
+)
+from game.threats import (  # noqa: E402
+    DEFAULT_MAX_MOVES,
+    Facts,
+    position_facts,
+    winning_squares,
 )
 
 EXAMPLES_PATH = Path(__file__).resolve().parent / "examples.json"
@@ -241,36 +252,95 @@ def conclusion(final, model: ModelInfo, card: dict, simulations: int, seconds: f
     st.caption(" · ".join(parts))
 
 
-def rules_check(board, choice) -> tuple[list, list]:
+@st.cache_data(show_spinner=False, max_entries=1024)
+def facts_for(prefix: tuple) -> Facts:
+    """What the rules settle about the position after ``prefix`` (game/threats.py)."""
+    return position_facts(board_from_moves(prefix))
+
+
+def line_text(board, line, attacker: int) -> str:
+    """A forced line in words: each four with the reply it forces, then the five."""
+    state = board.clone()
+    state.current_player = attacker
+    defender = SIDE[3 - attacker]
+    steps = []
+    for i in range(0, len(line), 2):
+        move = line[i]
+        state.apply_move(*move)
+        if i == len(line) - 1:
+            steps.append(f"**{move_name(move)}** makes five")
+            break
+        if len(winning_squares(state, attacker)) >= 2:
+            steps.append(f"**{move_name(move)}** makes two threats at once")
+        else:
+            steps.append(f"**{move_name(move)}** ({defender} must answer {move_name(line[i + 1])})")
+        state.apply_move(*line[i + 1])
+    if len(steps) == 1:
+        return steps[0]
+    return ", ".join(steps[:-1]) + ", then " + steps[-1]
+
+
+def rules_check(board, facts: Facts, choice) -> None:
     """Say what the rules alone settle about this position, and whether the agent agrees."""
     mover, other = board.current_player, 3 - board.current_player
-    wins, blocks = winning_moves(board, mover), winning_moves(board, other)
-    if wins:
-        took = choice in wins
-        badge = (
-            ":green-badge[:material/check: the agent takes it]"
-            if took
-            else ":red-badge[:material/close: the agent does not take it]"
+    side, them = SIDE[mover], SIDE[other]
+    agrees = choice in facts.squares
+
+    def badge(good: str, bad: str, bad_colour: str = "red") -> str:
+        if agrees:
+            return f":green-badge[:material/check: {good}]"
+        icon = "close" if bad_colour == "red" else "remove"
+        return f":{bad_colour}-badge[:material/{icon}: {bad}]"
+
+    if facts.kind == "win":
+        text = f"{side} wins at once at **{names(facts.squares)}**."
+        text += " " + badge("the agent takes it", "the agent does not take it")
+    elif facts.kind == "lost":
+        text = (
+            f"{them} threatens to win at **{names(facts.squares)}**. One move cannot block "
+            "both, so the position is lost against correct play."
         )
-        st.markdown(f"By the rules alone, {SIDE[mover]} wins at once at **{names(wins)}**. {badge}")
-    elif blocks:
-        if len(blocks) > 1:
-            st.markdown(
-                f"By the rules alone, {SIDE[other]} threatens to win at **{names(blocks)}**. "
-                "One move cannot block both, so the position is lost against correct play."
-            )
+    elif facts.kind == "block":
+        text = (
+            f"{them} wins next move at **{names(facts.squares)}** unless {side} plays there. "
+            + badge("the agent blocks it", "the agent does not block it")
+        )
+    elif facts.kind == "forced_win":
+        text = (
+            f"{side} can force a win in {facts.moves} moves with fours: "
+            f"{line_text(board, facts.line, mover)}."
+        )
+        if len(facts.squares) > 1:
+            text += f" Moves that start a forced win: {names(facts.squares)}."
+        started = "the agent starts one" if len(facts.squares) > 1 else "the agent starts it"
+        text += " " + badge(started, "the agent plays a different move", "orange")
+    elif facts.kind == "defend":
+        text = (
+            f"if it were {them}'s turn, {them} could force a win in {facts.moves} moves with "
+            f"fours: {line_text(board, facts.line, other)}."
+        )
+        if not facts.squares:
+            text += " No move stops it, so the position is lost against correct play."
         else:
-            blocked = choice in blocks
-            badge = (
-                ":green-badge[:material/check: the agent blocks it]"
-                if blocked
-                else ":red-badge[:material/close: the agent does not block it]"
-            )
-            st.markdown(
-                f"By the rules alone, {SIDE[other]} wins next move at **{names(blocks)}** "
-                f"unless {SIDE[mover]} plays there. {badge}"
-            )
-    return wins, blocks
+            count = len(facts.squares)
+            listed = f": **{names(facts.squares)}**" if count <= 8 else ""
+            text += f" {count} {'move stops' if count == 1 else 'moves stop'} it{listed}. "
+            text += badge("the agent's move stops it", "the agent's move does not stop it")
+    else:
+        st.caption(
+            "By the rules alone, neither side can force a win with fours within "
+            f"{DEFAULT_MAX_MOVES} moves. Slower threats, such as open threes, are not checked."
+        )
+        return
+    st.markdown("By the rules alone, " + text)
+
+
+AGREEMENT_COLUMN = {
+    "win": "Takes the win",
+    "block": "Blocks it",
+    "forced_win": "Starts a forced win",
+    "defend": "Stops the threat",
+}
 
 
 def candidates_table(final) -> None:
@@ -426,7 +496,7 @@ def value_section(model: ModelInfo, simulations: int, slot) -> None:
         )
 
 
-def stages_section(models, model, card, prefix, simulations, board, wins, blocks) -> None:
+def stages_section(models, model, card, prefix, simulations, board, facts, marks) -> None:
     stages = training_stages(models, model.seed)
     if len(stages) < 2:
         return
@@ -454,8 +524,7 @@ def stages_section(models, model, card, prefix, simulations, board, wins, blocks
             [model_payload(snapshots[-1:]) for snapshots in finals],
             panels,
             compact=True,
-            wins=wins,
-            blocks=blocks,
+            marks=marks,
         )
     )
     rows = []
@@ -468,10 +537,9 @@ def stages_section(models, model, card, prefix, simulations, board, wins, blocks
             "Value, network alone": signed(final.net_value),
             "Value, after search": signed(final.search_value),
         }
-        if wins:
-            row["Takes the win"] = "yes" if final.choice in wins else "no"
-        elif len(blocks) == 1:
-            row["Blocks the loss"] = "yes" if final.choice in blocks else "no"
+        column = AGREEMENT_COLUMN.get(facts.kind)
+        if column and facts.squares:
+            row[column] = "yes" if final.choice in facts.squares else "no"
         rows.append(row)
     st.dataframe(
         rows,
@@ -497,7 +565,8 @@ position. A tree search then tries {simulations} lines of play, steered by those
 outputs, and the agent plays the square the search went through most, drawn in orange. These
 are the numbers the move is chosen from, not an explanation worked out afterwards, so they
 cannot disagree with what the agent does. Whether the agent is *right* is a separate
-question: the "win" and "block" marks come from the rules alone, for comparison.
+question: the marks on the squares (win, block, forced, stops) come from the rules alone,
+for comparison.
 
 **Training.** Self-play only, with no human games: three runs with different random seeds,
 each 8 cycles of 400 games at {TRAINED_SIMULATIONS} simulations per move, on an 8×8 board
@@ -568,11 +637,13 @@ where five in a row wins. The checkpoints and every number below come from the r
                 "of winning."
             )
         st.markdown(
-            """
+            f"""
 **Limits.** Each position is searched from an empty tree here; in a match the agent also
-keeps the part of its previous search that still applies. The "win" and "block" marks look
-one move ahead only. The expected line stops where the search looked fewer than a handful
-of times, and its later moves rest on little evidence.
+keeps the part of its previous search that still applies. The marks from the rules come from
+a solver that knows only wins forced by a chain of fours, up to {DEFAULT_MAX_MOVES} moves:
+what it reports is certain, but a position it calls quiet may still hold a slower forced win,
+for instance one built with open threes. The expected line stops where the search looked
+fewer than a handful of times, and its later moves rest on little evidence.
 """
         )
 
@@ -664,10 +735,10 @@ def main() -> None:
         )
         st.caption(played_text)
 
-    wins, blocks = [], []
+    facts, marks = Facts("none"), []
     if final is not None:
-        wins = winning_moves(board, board.current_player)
-        blocks = winning_moves(board, 3 - board.current_player)
+        facts = facts_for(prefix)
+        marks = fact_marks(facts, board.current_player)
         payload = boards_payload(
             "main",
             prefix,
@@ -692,8 +763,7 @@ def main() -> None:
             ],
             interactive=True,
             animate=True,
-            wins=wins,
-            blocks=blocks,
+            marks=marks,
         )
     else:
         payload = boards_payload(
@@ -708,7 +778,7 @@ def main() -> None:
         st.rerun()
 
     if final is not None:
-        rules_check(board, final.choice)
+        rules_check(board, facts, final.choice)
 
     if final is not None:
         left, right = st.columns(2, gap="large")
@@ -732,7 +802,7 @@ def main() -> None:
         st.rerun()
 
     if final is not None:
-        stages_section(models, model, card, prefix, simulations, board, wins, blocks)
+        stages_section(models, model, card, prefix, simulations, board, facts, marks)
     about_section(models, model, card, simulations)
 
 

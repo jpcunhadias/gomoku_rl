@@ -41,14 +41,19 @@ The project's original aim was a visual demo that explains the agent. A first ve
 `make demo` opens a page with live play, the network's first guess next to what the search
 visited, a replay of the search, the expected line, the value over the game, and the same
 position seen by cycles 1, 4 and 8. It shows only numbers the move is actually chosen from,
-and marks one-move wins and forced blocks worked out from the rules, so the agent's view can
-be held against something that is certainly true. See `current/EXPLAIN_DEMO.md`, which also
-lists what this version leaves out.
+and marks what the rules settle (one-move wins and blocks, and wins forced by a chain of
+fours from the solver in `game/threats.py`), so the agent's view can be held against
+something that is certainly true. See `current/EXPLAIN_DEMO.md`, which also lists what this
+version leaves out.
+
+The solver also gave the first concrete lead on why seed 1 is behind: on the same 150
+positions its final model stops the opponent's forced win in 84, the other two in 143 and
+128 (`current/BASELINE_RUN.md`).
 
 **What could come next** (none of it started)
 
-1. The three next steps for the demo agreed in `current/EXPLAIN_DEMO.md`: deeper facts from
-   the rules, attribution methods scored against them, the search tree as a tree.
+1. The remaining next steps for the demo agreed in `current/EXPLAIN_DEMO.md`: attribution
+   methods scored against the solver's facts, then the search tree as a tree.
 2. Redoing the attribution analysis on the corrected models, this time checked against threats
    that can be computed from the board.
 3. Further tuning of the agent (tactical input planes, longer runs;

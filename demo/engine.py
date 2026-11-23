@@ -22,6 +22,7 @@ from dataclasses import dataclass
 import numpy as np
 
 from game.gomoku import GomokuBoard
+from game.threats import winning_squares
 from mcts.mcts import MCTS
 
 BLACK, WHITE = 1, 2
@@ -68,16 +69,10 @@ def winning_moves(board: GomokuBoard, player: int) -> list[Move]:
     """Empty squares where ``player`` would complete a line by playing there now.
 
     For the side to move these are wins on the spot; for the other side they are the squares
-    that have to be blocked. This comes from the rules only, with no model involved.
+    that have to be blocked. This comes from the rules only, with no model involved. Deeper
+    facts (wins forced by a chain of fours) are in :mod:`game.threats`.
     """
-    found = []
-    for move in board.get_legal_moves():
-        trial = board.clone()
-        trial.current_player = player
-        trial.apply_move(*move)
-        if trial.check_win()[0]:
-            found.append(move)
-    return found
+    return winning_squares(board, player)
 
 
 @dataclass(frozen=True)

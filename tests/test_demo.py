@@ -7,7 +7,7 @@ import numpy as np
 import pytest
 import torch
 
-from demo.boards import boards_payload, empty_model, model_payload
+from demo.boards import MAX_MARKED_STOPS, boards_payload, empty_model, fact_marks, model_payload
 from demo.engine import (
     BLACK,
     WHITE,
@@ -29,6 +29,7 @@ from demo.models import (
     load_evaluator,
     training_stages,
 )
+from game.threats import Facts, position_facts
 from mcts.evaluators import UniformEvaluator
 from mcts.mcts import MCTS
 from model.policy_value_net import PolicyValueNet
@@ -168,30 +169,55 @@ def test_example_positions_are_legal_games(example):
 
 def test_example_captions_state_what_the_rules_say():
     def facts(title):
-        example = next(e for e in EXAMPLES if e["title"] == title)
-        board = board_from_moves([parse_move(m) for m in example["moves"]][: example["ply"]])
-        mover = board.current_player
+        board = board_from_moves(example_position(title))
+        found = position_facts(board)
         return (
-            mover,
-            [move_name(m) for m in winning_moves(board, mover)],
-            [move_name(m) for m in winning_moves(board, 3 - mover)],
+            board.current_player,
+            found.kind,
+            sorted(move_name(m) for m in found.squares),
+            found.moves,
+            [move_name(m) for m in found.line],
         )
 
-    assert facts("A win the first guess misses") == (BLACK, ["F1"], [])
-    assert facts("A threat that has to be blocked") == (WHITE, [], ["C6"])
-    assert facts("An open position, nothing forced") == (BLACK, [], [])
-    assert facts("A threat the agent does not see") == (WHITE, [], ["D8"])
+    assert facts("A win the first guess misses") == (BLACK, "win", ["F1"], 1, [])
+    assert facts("A threat that has to be blocked") == (WHITE, "block", ["C6"], None, [])
+    assert facts("A forced win in three moves") == (
+        BLACK, "forced_win", ["F2"], 3, ["F2", "F1", "D2", "C2", "H2"]
+    )  # fmt: skip
+    assert facts("An open position, nothing forced") == (BLACK, "none", [], None, [])
+    assert facts("A threat the agent does not see") == (WHITE, "block", ["D8"], None, [])
+    assert facts("A deeper threat it misses") == (
+        WHITE, "defend", ["B4"], 2, ["B4", "F8", "A3"]
+    )  # fmt: skip
+
+
+def test_facts_become_marks_with_a_word_and_a_tooltip():
+    marks = fact_marks(Facts("forced_win", squares=((6, 5),), moves=3), to_move=BLACK)
+    assert marks == [
+        {
+            "square": [6, 5],
+            "word": "forced",
+            "tip": "Black can force a win with fours starting here",
+        }
+    ]
+    block = fact_marks(Facts("block", squares=((0, 3),)), to_move=WHITE)
+    assert block[0]["word"] == "block" and block[0]["tip"].startswith("Black wins here")
+    assert [m["word"] for m in fact_marks(Facts("defend", squares=((1, 1),)), WHITE)] == ["stops"]
+    many = tuple((0, c) for c in range(MAX_MARKED_STOPS + 1))
+    assert fact_marks(Facts("defend", squares=many), WHITE) == []  # described, not marked
+    assert fact_marks(Facts("defend"), WHITE) == fact_marks(Facts("none"), WHITE) == []
 
 
 def test_board_payload_describes_the_position_and_changes_with_it():
     snapshots = list(analyse(UniformEvaluator(), BLACK_WINS_AT_E4, simulations=30, chunk=10))
     panels = [{"model": 0, "show": "search", "hue": "search", "title": "After search"}]
+    marks = fact_marks(position_facts(board_from_moves(BLACK_WINS_AT_E4)), BLACK)
     payload = boards_payload(
-        "main", BLACK_WINS_AT_E4, [model_payload(snapshots)], panels, wins=[parse_move("E4")]
+        "main", BLACK_WINS_AT_E4, [model_payload(snapshots)], panels, marks=marks
     )
     json.dumps(payload)  # everything in it has to survive the trip to the browser
     assert payload["to_move"] == BLACK and payload["last"] == list(BLACK_WINS_AT_E4[-1])
-    assert len(payload["stones"]) == 8 and payload["wins"] == [[4, 4]]
+    assert len(payload["stones"]) == 8 and [m["square"] for m in payload["marks"]] == [[4, 4]]
     model = payload["models"][0]
     assert [f["sims"] for f in model["frames"]] == [0, 10, 20, 30]
     assert model["frames"][0]["value"] == [None] * 64  # NaN is not valid JSON
@@ -199,7 +225,7 @@ def test_board_payload_describes_the_position_and_changes_with_it():
     assert model["first_guess"] == list(snapshots[0].first_guess)
 
     again = boards_payload(
-        "main", BLACK_WINS_AT_E4, [model_payload(snapshots)], panels, wins=[parse_move("E4")]
+        "main", BLACK_WINS_AT_E4, [model_payload(snapshots)], panels, marks=marks
     )
     other = boards_payload("main", BLACK_WINS_AT_E4[:6], [empty_model()], panels)
     assert again["id"] == payload["id"] != other["id"]
@@ -312,3 +338,11 @@ def test_example_captions_state_what_the_shipped_models_do():
         final = Analysis(bundled(8), position, simulations).step(simulations)
         assert move_name(final.choice) != "D8"
         assert move_name(final.line[1]) != "D8"  # nor does it expect Black to take the win
+
+    forced = "A forced win in three moves"
+    assert searched(8, forced) == ("D6", "F2")
+    assert searched(1, forced)[1] != "F2"
+
+    two_move = "A deeper threat it misses"
+    assert searched(8, two_move)[1] == "H4"
+    assert searched(8, two_move, simulations=1600)[1] == "B4"

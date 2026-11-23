@@ -60,6 +60,14 @@ the same position at three stages of training. It shows only quantities the move
 from, beside one-move wins and forced blocks worked out from the rules. No attribution method
 is on it yet.
 
+### Forced wins from the rules (2026-11-23)
+`game/threats.py` finds wins forced by a chain of fours, up to five moves, and the moves that
+stop the opponent's. It is exact (tests replay every line as a proof and compare it with a
+search over all moves on small boards) and takes 0.2 ms for a typical position. The page now
+marks and explains these, which roughly doubles the positions with a certain answer. Probing
+the final models with it found that seed 1's barely defends: on the same 150 positions it stops
+the opponent's forced win in 84, the other seeds in 143 and 128.
+
 ### Closed out
 Moved to `docs/archive/`: the review, the training-length calibration runs, and the three
 pre-audit write-ups that were still open (the tau/Dirichlet sweep, arena trajectory

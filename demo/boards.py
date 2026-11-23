@@ -14,6 +14,9 @@ from pathlib import Path
 import numpy as np
 
 from demo.engine import Move, Snapshot, board_from_moves
+from game.threats import Facts
+
+SIDE = {1: "Black", 2: "White"}
 
 HERE = Path(__file__).resolve().parent
 HTML = """
@@ -62,6 +65,37 @@ def empty_model(size: int = 8) -> dict:
     }
 
 
+# Above this many squares a set of moves that stop a threat is described, not marked: a board
+# covered in marks says less than the sentence under it.
+MAX_MARKED_STOPS = 8
+
+
+def fact_marks(facts: Facts, to_move: int) -> list[dict]:
+    """The squares :func:`game.threats.position_facts` names, as marks for the boards.
+
+    Each mark has a short word drawn on the square and a line for its tooltip.
+    """
+    side, other = SIDE[to_move], SIDE[3 - to_move]
+
+    def mark(move, word, tip):
+        return {"square": [int(move[0]), int(move[1])], "word": word, "tip": tip}
+
+    if facts.kind == "win":
+        return [mark(m, "win", f"{side} wins by playing here") for m in facts.squares]
+    if facts.kind == "block":
+        return [mark(m, "block", f"{other} wins here unless it is blocked") for m in facts.squares]
+    if facts.kind == "lost":
+        tip = f"{other} wins here; one move cannot block both"
+        return [mark(m, "threat", tip) for m in facts.squares]
+    if facts.kind == "forced_win":
+        tip = f"{side} can force a win with fours starting here"
+        return [mark(m, "forced", tip) for m in facts.squares]
+    if facts.kind == "defend" and 0 < len(facts.squares) <= MAX_MARKED_STOPS:
+        tip = f"Stops {other}'s forced win with fours"
+        return [mark(m, "stops", tip) for m in facts.squares]
+    return []
+
+
 def boards_payload(
     key: str,
     moves: Sequence[Move],
@@ -71,14 +105,13 @@ def boards_payload(
     interactive: bool = False,
     animate: bool = False,
     compact: bool = False,
-    wins: Sequence[Move] = (),
-    blocks: Sequence[Move] = (),
+    marks: Sequence[dict] = (),
 ) -> dict:
     """Everything board.js needs to draw ``panels`` for the position after ``moves``.
 
     Each panel names a model by index and says whether to show its ``"prior"`` or its
-    ``"search"``. ``wins`` and ``blocks`` are squares marked on every panel: facts about
-    the position, not a model's output.
+    ``"search"``. ``marks`` are squares marked on every panel (see :func:`fact_marks`):
+    facts about the position, not a model's output.
     """
     board = board_from_moves(moves)
     size = board.board_size
@@ -99,8 +132,7 @@ def boards_payload(
         "interactive": bool(interactive),
         "animate": bool(animate),
         "compact": bool(compact),
-        "wins": [list(m) for m in wins],
-        "blocks": [list(m) for m in blocks],
+        "marks": list(marks),
     }
     # The browser replays the search once per distinct analysis; this is how it tells.
     digest = hashlib.sha1(json.dumps(payload, sort_keys=True).encode()).hexdigest()

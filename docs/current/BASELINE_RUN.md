@@ -162,6 +162,32 @@ itself. Score is for the side with the scaled value.
 Not tested: the same thing on mid-run models, where seed 1's value head was at its most
 overconfident (cycles 4 and 5).
 
+## A lead on seed 1: it does not defend (2026-11-23)
+
+With the forced-win solver (`game/threats.py`, `docs/current/EXPLAIN_DEMO.md`), every move the
+final models made in the rating matches was checked against what the rules settle. Share of
+positions where the opponent could force a win with fours and the model's move did not stop
+it: seed 2 5.0% (of 1411), seed 3 9.8% (of 1241), **seed 1 30.9% (of 927)**. On taking its own
+forced wins seed 1 is also the worst, but by less (8.1% against 4.2 and 5.8%).
+
+Those counts are on the positions each model's own games produced. On the **same** positions
+the gap holds: 150 positions drawn from all three models' games, where a forced win with fours
+is coming and at least one move stops it, searched by each final model at 400 simulations
+from an empty tree (`tactics_by_stage_probe.py --models 108,208,308 --kinds defend,forced_win
+--per-kind 150`):
+
+| Final model | Stops it (of 150) | First guess alone stops it | Starts its own forced win (of 150) |
+|---|---|---|---|
+| Seed 2 | 143 | 117 | 149 |
+| Seed 3 | 128 | 94 | 147 |
+| Seed 1 | 84 | 65 | 136 |
+
+So seed 1's final model is much weaker at defence than at attack, and much weaker at
+defence than the other two, and the order matches the ratings. That fits its games ending
+quickly while the other seeds' had turned into long draws. It is a strong lead, not yet a
+proof that defence is what costs it the points; nor does it say why one seed learned defence
+later than the others.
+
 ## What this does and does not show
 
 - **Shown, in three seeds out of three**: the corrected pipeline improves from cycle to cycle,

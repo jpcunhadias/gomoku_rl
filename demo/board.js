@@ -75,9 +75,8 @@ export default function (component) {
   const remember = () => memory.set(data.key, { id: data.id, frame: state.frame });
 
   const stoneAt = new Map(data.stones.map(([r, c, p]) => [r * size + c, p]));
-  const marks = new Map();
-  for (const [r, c] of data.wins || []) marks.set(r * size + c, "win");
-  for (const [r, c] of data.blocks || []) if (!marks.has(r * size + c)) marks.set(r * size + c, "block");
+  // Facts from the rules (demo/boards.py fact_marks): a word on the square, a tooltip line.
+  const marks = new Map((data.marks || []).map((m) => [m.square[0] * size + m.square[1], m]));
 
   const frameOf = (panel) => {
     const frames = data.models[panel.model].frames;
@@ -134,7 +133,7 @@ export default function (component) {
           // stays on the other board, in the tooltip and in the sentence under the boards.
           if (mark && step === undefined) {
             out.push(`<rect class="gd-mark" x="${x + 6}" y="${y + 6}" width="${CELL - 12}" height="${CELL - 12}" rx="2" stroke="${ink}"/>`);
-            out.push(`<text class="gd-markword" x="${cx}" y="${y + 16}" text-anchor="middle" fill="${ink}">${mark}</text>`);
+            out.push(`<text class="gd-markword" x="${cx}" y="${y + 16}" text-anchor="middle" fill="${ink}">${mark.word}</text>`);
           }
           if (step !== undefined) {
             const side = step % 2 === 0 ? data.to_move : 3 - data.to_move;
@@ -173,8 +172,7 @@ export default function (component) {
     if (stone) return [`<b>${squareName(r, c, size)}</b>`, `${sideName(stone)} stone`];
     if (panel.plain) return lines;
     const mark = marks.get(k);
-    if (mark === "win") lines.push(`${sideName(data.to_move)} wins by playing here`);
-    if (mark === "block") lines.push(`${sideName(3 - data.to_move)} wins here unless it is blocked`);
+    if (mark) lines.push(mark.tip);
     const frame = frameOf(panel);
     const total = frame.visits.reduce((a, b) => a + b, 0);
     lines.push(`First guess: ${percent(model.prior[k])}`);

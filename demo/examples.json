@@ -12,6 +12,12 @@
   "moves": ["C7", "B7", "D6", "E5", "C5", "D4", "B4", "E7", "C3", "F6", "C4", "C6", "E4", "G7", "H8", "C2", "D3", "F5", "B5", "E2", "B3", "G5", "B2", "B1", "B6"]
  },
  {
+  "title": "A forced win in three moves",
+  "about": "From the rating matches: seed 2 cycle 8 (Black) against seed 3 cycle 8, after 20 moves. Black can force a win with fours: F2, then D2 makes two threats at once. With the cycle 8 model of seed 2, the network's first guess is D6 and the search plays F2; the cycle 1 model does not. In the game Black played F2 and went on to win.",
+  "ply": 20,
+  "moves": ["D5", "G4", "D4", "D3", "E5", "C3", "E4", "C4", "F3", "C6", "C5", "B5", "F5", "G5", "E2", "E3", "F4", "F6", "G2", "H1", "F2", "B3", "A3", "D6", "D2", "C2", "H2"]
+ },
+ {
   "title": "An open position, nothing forced",
   "about": "From the rating matches: seed 2 cycle 4 (Black) against seed 2 cycle 8, after 4 moves. Drag the search slider under the boards: with the cycle 8 model of seed 2, the most-searched move after 50 simulations is still the first guess, F6; by 400 it is D5.",
   "ply": 4,
@@ -22,5 +28,11 @@
   "about": "From the rating matches: seed 2 cycle 8 (Black) against seed 3 cycle 8, after 21 moves. Black wins at D8 unless White blocks there. The cycle 8 model of seed 2 does not block, with 400 simulations or with 1600, and it expects Black's next move to be somewhere else as well. In the game itself neither side noticed: Black only played D8 on move 29.",
   "ply": 21,
   "moves": ["D5", "B7", "E5", "C5", "D4", "D6", "E4", "B4", "E7", "E6", "F6", "C3", "F5", "C6", "G5", "H5", "G7", "H8", "H4", "B6", "A6", "C2", "C4", "F4", "D3", "D2", "G6", "H7", "D8"]
+ },
+ {
+  "title": "A deeper threat it misses",
+  "about": "From the rating matches: seed 2 cycle 2 (Black) against seed 2 cycle 8, after 37 moves. If it were Black's turn, B4 would win in two moves, and B4 is the only move that stops it. The cycle 8 model of seed 2 plays H4 with 400 simulations and finds B4 with 1600. In the game White played H4 as well, Black never took the chance, and the game was drawn.",
+  "ply": 37,
+  "moves": ["D7", "F7", "D5", "D4", "E4", "E5", "F3", "C6", "C3", "G2", "C5", "F6", "F5", "G7", "H8", "C2", "D3", "E3", "G6", "H7", "C4", "E2", "E6", "F2", "D2", "G4", "B7", "G1", "B1", "G3", "G5", "C7", "E8", "H2", "E7", "F4", "D6", "H4", "B6", "H5", "H6", "A4", "A6", "H3", "H1", "B5", "A7", "E1", "B3", "A2", "D1", "A3", "F8", "B4", "G8", "D8", "C8", "B2", "A5", "C1", "F1", "A8", "A1", "B8"]
  }
 ]

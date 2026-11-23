@@ -1,10 +1,11 @@
 """
-In the games the final models actually played, how often did they miss a one-move win or a
-single forced block?
+In the games the final models actually played, how often did they do what the rules say is
+right: take a one-move win, make a forced block, start a forced win with fours, stop the
+opponent's forced win with fours?
 
 Unlike tactics_by_stage_probe.py this runs no search: it reads the moves recorded in the
-rating-match result files and checks each position against the rules. So it describes the
-agent as it played (400 simulations, keeping its tree between moves).
+rating-match result files and checks each position with the solver in game/threats.py. So it
+describes the agent as it played (400 simulations, keeping its tree between moves).
 
 Counts are per position, not per game: a win left on the board for three moves counts three
 times, and a missed win is often still won later.
@@ -26,7 +27,15 @@ from collections import Counter
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", ".."))
 
-from demo.engine import board_from_moves, winning_moves  # noqa: E402
+from demo.engine import board_from_moves  # noqa: E402
+from game.threats import position_facts  # noqa: E402
+
+LABELS = {
+    "win": "one-move win",
+    "block": "single forced block",
+    "forced_win": "forced win with fours, started",
+    "defend": "opponent's forced win with fours, stopped",
+}
 
 
 def cycle_number(spec):
@@ -57,18 +66,14 @@ def main():
                 mover = board.current_player
                 who = candidate if mover == game["candidate_color"] else baseline
                 if who in wanted and ply >= args.first_ply:
-                    wins = winning_moves(board, mover)
-                    if wins:
-                        counts[(who, "win", move in wins)] += 1
-                    else:
-                        blocks = winning_moves(board, 3 - mover)
-                        if len(blocks) == 1:
-                            counts[(who, "block", move in blocks)] += 1
+                    facts = position_facts(board)
+                    if facts.kind in LABELS and facts.squares:
+                        counts[(who, facts.kind, move in facts.squares)] += 1
                 board.apply_move(*move)
 
     for who in wanted:
         print(f"seed {who // 100}, cycle {who % 100}:")
-        for kind, label in (("win", "one-move win"), ("block", "single forced block")):
+        for kind, label in LABELS.items():
             made, missed = counts[(who, kind, True)], counts[(who, kind, False)]
             total = made + missed
             share = 100 * missed / total if total else 0.0
