@@ -85,7 +85,8 @@ def get_config_and_override(description: str) -> SimpleNamespace:
                         original_value = nested_dict[subkey]
                         if cli_value != original_value:
                             print(
-                                f"[Config Override] {key}[{subkey}]: {original_value} -> {cli_value}"
+                                f"[Config Override] {key}[{subkey}]: {original_value} -> "
+                                f"{cli_value}"
                             )
                             nested_dict[subkey] = cli_value
                             modified = True

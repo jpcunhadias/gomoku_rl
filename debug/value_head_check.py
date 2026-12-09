@@ -264,7 +264,8 @@ def main():
 
     print("\n=== VALUE HEAD CHECK ===")
     print(
-        f"Pred shape: {value_pred.shape}  |  v̂ range: [{v_min:.4f}, {v_max:.4f}]  |  in [-1,1]? {in_range}"
+        f"Pred shape: {value_pred.shape}  |  v̂ range: [{v_min:.4f}, {v_max:.4f}]  |  in [-1,1]? "
+        f"{in_range}"
     )
     print(f"Targets present (counts): {z_counts}")
 
@@ -310,7 +311,8 @@ def main():
     print("\n=== CHECKBOX SUMMARY ===")
     print(f"[{'x' if in_range else ' '}] Value outputs in [-1,1] (approx)")
     print(
-        f"[{'x' if pretanh_available and sat_share < 0.20 else ' '}] Pre-tanh saturation < 20% (if measurable)"
+        f"[{'x' if pretanh_available and sat_share < 0.20 else ' '}] Pre-tanh saturation < 20% (if "
+        "measurable)"
     )
     print(f"[{'x' if np.isfinite(bs) else ' '}] Brier computed")
     print(f"[{'x' if np.isfinite(ece) else ' '}] ECE computed")

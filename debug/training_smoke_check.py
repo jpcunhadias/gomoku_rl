@@ -100,7 +100,8 @@ def main():
 
         if step % 20 == 0:
             print(
-                f"step {step:4d} | policy {lp.item():.4f} | value {lv.item():.4f} | total {loss.item():.4f} | grad {g:.3f}"
+                f"step {step:4d} | policy {lp.item():.4f} | value {lv.item():.4f} | total "
+                f"{loss.item():.4f} | grad {g:.3f}"
             )
 
     grad_arr = np.array(grad_norms)

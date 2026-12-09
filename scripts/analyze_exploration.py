@@ -96,7 +96,8 @@ def analyze_selfplay(jsonl_path):
         problematic = very_low + low
 
         print(
-            f"\n⚠️  Problematic samples (entropy < 1.0): {problematic}/{len(entropy_mcts)} ({100 * problematic / len(entropy_mcts):.1f}%)"
+            f"\n⚠️  Problematic samples (entropy < 1.0): {problematic}/{len(entropy_mcts)} "
+            f"({100 * problematic / len(entropy_mcts):.1f}%)"
         )
 
         median_ent = statistics.median(entropy_mcts)
@@ -124,7 +125,8 @@ def analyze_selfplay(jsonl_path):
             ent = [s["entropy_mcts"] for s in stats]
             tau_val = stats[0]["tau"]
             print(
-                f"\nPly {ply}: mean={statistics.mean(ent):.3f}, median={statistics.median(ent):.3f}, tau={tau_val:.3f}"
+                f"\nPly {ply}: mean={statistics.mean(ent):.3f}, "
+                f"median={statistics.median(ent):.3f}, tau={tau_val:.3f}"
             )
 
     # Game-level stats
@@ -145,7 +147,8 @@ def analyze_selfplay(jsonl_path):
         status_games = "✓" if low_games < len(game_summaries) * 0.2 else "✗"
 
         print(
-            f"\n{status_games} Games with early entropy < 1.5: {low_games}/{len(game_summaries)} ({100 * low_games / len(game_summaries):.1f}%)"
+            f"\n{status_games} Games with early entropy < 1.5: {low_games}/{len(game_summaries)} "
+            f"({100 * low_games / len(game_summaries):.1f}%)"
         )
         print("   Target: <20%")
 

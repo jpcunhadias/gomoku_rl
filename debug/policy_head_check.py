@@ -113,7 +113,8 @@ def main():
 
     print("\n=== POLICY HEAD CHECK ===")
     print(
-        f"Batch size: {B}  |  used (non-terminal): {used}  |  skipped (terminal): {skipped_terminal}"
+        f"Batch size: {B}  |  used (non-terminal): {used}  |  skipped (terminal): "
+        f"{skipped_terminal}"
     )
 
     if used == 0:
@@ -127,11 +128,13 @@ def main():
     print(f"Normalization violations (sum(legal) != 1): {violations_norm}")
 
     print(
-        f"Normalized entropy H(π)/log(#legal): mean={h_norms.mean():.3f}  median={np.median(h_norms):.3f}  "
+        f"Normalized entropy H(π)/log(#legal): mean={h_norms.mean():.3f}  "
+        f"median={np.median(h_norms):.3f}  "
         f"IQR=[{np.percentile(h_norms, 25):.3f},{np.percentile(h_norms, 75):.3f}]"
     )
     print(
-        f"KL(π_net || π_mcts) over legal:       mean={kls.mean():.3f}  median={np.median(kls):.3f}  "
+        f"KL(π_net || π_mcts) over legal:       mean={kls.mean():.3f}  median={np.median(kls):.3f} "
+        " "
         f"IQR=[{np.percentile(kls, 25):.3f},{np.percentile(kls, 75):.3f}]"
     )
 
@@ -144,7 +147,8 @@ def main():
     print(f"[{'x' if violations_illegal == 0 else ' '}] π[illegal] == 0 for all used samples")
     print(f"[{'x' if violations_norm == 0 else ' '}] sum(π on legal) == 1 (±1e-6)")
     print(
-        f"[{'x' if early_band_ok else ' '}] normalized entropy median in [0.45, 0.65] (exploration sanity)"
+        f"[{'x' if early_band_ok else ' '}] normalized entropy median in [0.45, 0.65] (exploration "
+        "sanity)"
     )
     print("[x] KL computed (baseline)")
     print("[x] Top-k computed (diagnostic)")

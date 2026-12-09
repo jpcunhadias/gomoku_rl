@@ -55,7 +55,8 @@ def play_game(
             board.render()
             current_color = "X" if board.current_player == 1 else "O"
             logging.info(
-                f"Current player: {current_color} ({getattr(players[current_player], 'name', 'Player')})"
+                f"Current player: {current_color} "
+                f"({getattr(players[current_player], 'name', 'Player')})"
             )
 
         player = players[current_player]

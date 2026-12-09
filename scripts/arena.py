@@ -811,7 +811,8 @@ def main():
     print(f"  Simulations:     {args.sims}")
     print(f"  Seed:            {args.seed}")
     print(
-        f"  Schedule (c0, λ, cmin): ({args.schedule_c0}, {args.schedule_lambda}, {args.schedule_cmin})"
+        f"  Schedule (c0, λ, cmin): ({args.schedule_c0}, {args.schedule_lambda}, "
+        f"{args.schedule_cmin})"
     )
     print(f"  Baseline uses schedule: {args.baseline_schedule}")
     print(f"  Candidate uses schedule: {args.candidate_schedule}")

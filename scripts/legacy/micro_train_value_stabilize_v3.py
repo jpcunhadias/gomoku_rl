@@ -160,8 +160,10 @@ def main():
                 )
                 draws = int((target_v.abs() < 0.1).sum().item())
             print(
-                f"step {step:4d} | loss {loss.item():.4f} | P {loss_policy.item():.4f} | V {loss_value.item():.4f} "
-                f"| v̂[{vmin:.3f},{vmax:.3f}] | |v̂|̄ {mean_abs:.3f} | sat>|{PRE_TANH_MARGIN}| {sat:.3f} | draws {draws} | scale {scale:.3f}"
+                f"step {step:4d} | loss {loss.item():.4f} | P {loss_policy.item():.4f} | V "
+                f"{loss_value.item():.4f} "
+                f"| v̂[{vmin:.3f},{vmax:.3f}] | |v̂|̄ {mean_abs:.3f} | sat>|{PRE_TANH_MARGIN}| "
+                f"{sat:.3f} | draws {draws} | scale {scale:.3f}"
             )
 
     os.makedirs(os.path.dirname(CKPT_OUT) or ".", exist_ok=True)

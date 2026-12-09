@@ -16,7 +16,8 @@ with open(path) as f:
 
 ply0 = np.array(ply0)
 print(
-    f"n={len(ply0)}  mean={ply0.mean():.3f}  p10={np.percentile(ply0, 10):.3f}  p50={np.percentile(ply0, 50):.3f}"
+    f"n={len(ply0)}  mean={ply0.mean():.3f}  p10={np.percentile(ply0, 10):.3f}  "
+    f"p50={np.percentile(ply0, 50):.3f}"
 )
 print(f"share(H<0.10) = {(ply0 < 0.10).mean():.3%}")
 print(f"share(H<0.25) = {(ply0 < 0.25).mean():.3%}")

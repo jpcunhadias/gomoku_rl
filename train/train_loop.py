@@ -343,7 +343,8 @@ class AlphaZeroTrainer:
                         grad_log_path,
                         f"\nEpoch {epoch}, Step {step}:\n"
                         + "".join(
-                            f"[{('Value' if 'value' in name else 'Policy')}] {name}: {param.grad.norm().item():.6f}\n"
+                            f"[{('Value' if 'value' in name else 'Policy')}] {name}: "
+                            f"{param.grad.norm().item():.6f}\n"
                             for name, param in self.model.named_parameters()
                             if param.grad is not None
                         ),
@@ -360,7 +361,8 @@ class AlphaZeroTrainer:
             if debug:
                 _write_debug_log(
                     loss_log_path,
-                    f"Epoch {epoch}: Policy Loss = {avg_p_loss:.4f}, Value Loss = {avg_v_loss:.4f}\n",
+                    f"Epoch {epoch}: Policy Loss = {avg_p_loss:.4f}, Value Loss = "
+                    f"{avg_v_loss:.4f}\n",
                 )
 
                 mean_of_means = sum(x[0] for x in value_preds_this_epoch) / len(
@@ -371,7 +373,8 @@ class AlphaZeroTrainer:
                 )
                 _write_debug_log(
                     stats_log_path,
-                    f"Epoch {epoch}: value_pred mean = {mean_of_means:.4f}, std = {mean_of_stds:.4f}\n",
+                    f"Epoch {epoch}: value_pred mean = {mean_of_means:.4f}, std = "
+                    f"{mean_of_stds:.4f}\n",
                 )
 
             print(

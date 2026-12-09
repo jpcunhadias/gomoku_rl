@@ -67,24 +67,52 @@ def capture_games(c1_ckpt, c2_ckpt, device, games, sims, seed):
 
     for i in range(pairs):
         p_c1 = load_player(
-            c1_ckpt, device, sims, use_schedule=False, stochastic=True,
-            root_eps=EVAL_ROOT_EPS, tau0=EVAL_TAU0, tau1=EVAL_TAU1, name="c1",
+            c1_ckpt,
+            device,
+            sims,
+            use_schedule=False,
+            stochastic=True,
+            root_eps=EVAL_ROOT_EPS,
+            tau0=EVAL_TAU0,
+            tau1=EVAL_TAU1,
+            name="c1",
         )
         p_c2 = load_player(
-            c2_ckpt, device, sims, use_schedule=False, stochastic=True,
-            root_eps=EVAL_ROOT_EPS, tau0=EVAL_TAU0, tau1=EVAL_TAU1, name="c2",
+            c2_ckpt,
+            device,
+            sims,
+            use_schedule=False,
+            stochastic=True,
+            root_eps=EVAL_ROOT_EPS,
+            tau0=EVAL_TAU0,
+            tau1=EVAL_TAU1,
+            name="c2",
         )
         hist_a: list = []
         w_a = int(play_one(p_c2, p_c1, stochastic=True, history=hist_a))
         results.append({"moves": hist_a, "black": "c2", "white": "c1", "winner": w_a})
 
         p_c1 = load_player(
-            c1_ckpt, device, sims, use_schedule=False, stochastic=True,
-            root_eps=EVAL_ROOT_EPS, tau0=EVAL_TAU0, tau1=EVAL_TAU1, name="c1",
+            c1_ckpt,
+            device,
+            sims,
+            use_schedule=False,
+            stochastic=True,
+            root_eps=EVAL_ROOT_EPS,
+            tau0=EVAL_TAU0,
+            tau1=EVAL_TAU1,
+            name="c1",
         )
         p_c2 = load_player(
-            c2_ckpt, device, sims, use_schedule=False, stochastic=True,
-            root_eps=EVAL_ROOT_EPS, tau0=EVAL_TAU0, tau1=EVAL_TAU1, name="c2",
+            c2_ckpt,
+            device,
+            sims,
+            use_schedule=False,
+            stochastic=True,
+            root_eps=EVAL_ROOT_EPS,
+            tau0=EVAL_TAU0,
+            tau1=EVAL_TAU1,
+            name="c2",
         )
         hist_b: list = []
         w_b = int(play_one(p_c1, p_c2, stochastic=True, history=hist_b))
@@ -138,27 +166,41 @@ def select_positions(games, n_decisive=5, n_draws=3):
 
     for i, g in enumerate(decisive[:n_decisive]):
         moves = g["moves"]
-        positions.append({
-            "label": f"decisive{i}_ply1", "moves": moves[:1],
-            "note": f"after {g['black']}'s (Black) opening move",
-        })
+        positions.append(
+            {
+                "label": f"decisive{i}_ply1",
+                "moves": moves[:1],
+                "note": f"after {g['black']}'s (Black) opening move",
+            }
+        )
         mid = len(moves) // 2
-        positions.append({
-            "label": f"decisive{i}_midgame", "moves": moves[:mid],
-            "note": f"ply {mid} of a decisive game (black={g['black']}, winner={g['winner']})",
-        })
-        positions.append({
-            "label": f"decisive{i}_pre_winning_move", "moves": moves[:-1],
-            "note": f"one ply before the winning move (black={g['black']}, winner={g['winner']})",
-        })
+        positions.append(
+            {
+                "label": f"decisive{i}_midgame",
+                "moves": moves[:mid],
+                "note": f"ply {mid} of a decisive game (black={g['black']}, winner={g['winner']})",
+            }
+        )
+        positions.append(
+            {
+                "label": f"decisive{i}_pre_winning_move",
+                "moves": moves[:-1],
+                "note": (
+                    f"one ply before the winning move (black={g['black']}, winner={g['winner']})"
+                ),
+            }
+        )
 
     for i, g in enumerate(draws[:n_draws]):
         moves = g["moves"]
         mid = len(moves) // 2
-        positions.append({
-            "label": f"draw{i}_midgame", "moves": moves[:mid],
-            "note": f"ply {mid} of a drawn game (black={g['black']})",
-        })
+        positions.append(
+            {
+                "label": f"draw{i}_midgame",
+                "moves": moves[:mid],
+                "note": f"ply {mid} of a drawn game (black={g['black']})",
+            }
+        )
 
     return positions
 
@@ -314,17 +356,43 @@ def plot_comparison(position, method_label, result_c1, result_c2, board, out_pat
 
 
 def main():
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     ap.add_argument("--c1_ckpt", type=str, default="checkpoints/models/c1_cycle1_best.pth")
     ap.add_argument("--c2_ckpt", type=str, default="checkpoints/models/c1_cycle2_best.pth")
-    ap.add_argument("--games", type=int, default=40, help="Games to capture (ignored if --positions_file given)")
+    ap.add_argument(
+        "--games", type=int, default=40, help="Games to capture (ignored if --positions_file given)"
+    )
     ap.add_argument("--sims", type=int, default=400, help="MCTS sims/move during capture")
     ap.add_argument("--seed", type=int, default=42)
-    ap.add_argument("--n_decisive_examples", type=int, default=5, help="Decisive games to draw ply1/midgame/pre_winning_move positions from")
-    ap.add_argument("--n_draw_examples", type=int, default=3, help="Drawn games to draw a midgame position from")
-    ap.add_argument("--shap_background_size", type=int, default=20, help="Real positions sampled as SHAP's reference distribution")
-    ap.add_argument("--shap_nsamples", type=int, default=50, help="SHAP GradientExplainer interpolation samples per call")
-    ap.add_argument("--positions_file", type=str, default=None, help="Reuse a previous games.json instead of capturing fresh games")
+    ap.add_argument(
+        "--n_decisive_examples",
+        type=int,
+        default=5,
+        help="Decisive games to draw ply1/midgame/pre_winning_move positions from",
+    )
+    ap.add_argument(
+        "--n_draw_examples", type=int, default=3, help="Drawn games to draw a midgame position from"
+    )
+    ap.add_argument(
+        "--shap_background_size",
+        type=int,
+        default=20,
+        help="Real positions sampled as SHAP's reference distribution",
+    )
+    ap.add_argument(
+        "--shap_nsamples",
+        type=int,
+        default=50,
+        help="SHAP GradientExplainer interpolation samples per call",
+    )
+    ap.add_argument(
+        "--positions_file",
+        type=str,
+        default=None,
+        help="Reuse a previous games.json instead of capturing fresh games",
+    )
     ap.add_argument("--games_out", type=str, default="checkpoints/xai/games.json")
     ap.add_argument("--out_json", type=str, default="checkpoints/xai/attributions.json")
     ap.add_argument("--plots_dir", type=str, default="checkpoints/xai/plots")
@@ -340,18 +408,25 @@ def main():
         with open(args.positions_file) as f:
             games = json.load(f)
     else:
-        print(f"[xai] capturing {args.games} fresh games (sims={args.sims}) between {args.c1_ckpt} and {args.c2_ckpt}")
+        print(
+            f"[xai] capturing {args.games} fresh games (sims={args.sims}) between {args.c1_ckpt} "
+            f"and {args.c2_ckpt}"
+        )
         games = capture_games(args.c1_ckpt, args.c2_ckpt, device, args.games, args.sims, args.seed)
         with open(args.games_out, "w") as f:
             json.dump(games, f, indent=2)
         print(f"[xai] wrote {args.games_out}")
 
     n_unique = len(dedupe_games(games))
-    print(f"[xai] {n_unique}/{len(games)} captured games are genuinely distinct trajectories"
-          " (stochastic_eval only randomizes plies 0-1; MCTS is deterministic after, so games"
-          " sharing the same ply-0/1 outcome are byte-identical thereafter)")
+    print(
+        f"[xai] {n_unique}/{len(games)} captured games are genuinely distinct trajectories"
+        " (stochastic_eval only randomizes plies 0-1; MCTS is deterministic after, so games"
+        " sharing the same ply-0/1 outcome are byte-identical thereafter)"
+    )
 
-    positions = select_positions(games, n_decisive=args.n_decisive_examples, n_draws=args.n_draw_examples)
+    positions = select_positions(
+        games, n_decisive=args.n_decisive_examples, n_draws=args.n_draw_examples
+    )
     print(f"[xai] selected {len(positions)} positions: {[p['label'] for p in positions]}")
 
     shap_background = build_shap_background(games, args.shap_background_size, args.seed)
@@ -369,23 +444,34 @@ def main():
         for method in ("ig", "shap"):
             for head in ("policy", "value"):
                 plot_comparison(
-                    pos, method,
-                    res_c1[f"{method}_{head}_attr"], res_c2[f"{method}_{head}_attr"], board,
+                    pos,
+                    method,
+                    res_c1[f"{method}_{head}_attr"],
+                    res_c2[f"{method}_{head}_attr"],
+                    board,
                     os.path.join(args.plots_dir, f"{pos['label']}_{method}_{head}.png"),
                 )
 
-        report.append({
-            "label": pos["label"],
-            "note": pos["note"],
-            "moves": pos["moves"],
-            "c1": res_c1,
-            "c2": res_c2,
-        })
+        report.append(
+            {
+                "label": pos["label"],
+                "note": pos["note"],
+                "moves": pos["moves"],
+                "c1": res_c1,
+                "c2": res_c2,
+            }
+        )
 
-        print(f"[xai] {pos['label']}: c1 top={res_c1['top_move']} (p={res_c1['top_move_prob']:.3f}, v={res_c1['value']:.3f})"
-              f" | c2 top={res_c2['top_move']} (p={res_c2['top_move_prob']:.3f}, v={res_c2['value']:.3f})"
-              f" | IG-vs-SHAP cosine: c1 policy={res_c1['ig_vs_shap_cosine']['policy']:.2f} value={res_c1['ig_vs_shap_cosine']['value']:.2f}"
-              f", c2 policy={res_c2['ig_vs_shap_cosine']['policy']:.2f} value={res_c2['ig_vs_shap_cosine']['value']:.2f}")
+        print(
+            f"[xai] {pos['label']}: c1 top={res_c1['top_move']} (p={res_c1['top_move_prob']:.3f}, "
+            f"v={res_c1['value']:.3f})"
+            f" | c2 top={res_c2['top_move']} (p={res_c2['top_move_prob']:.3f}, "
+            f"v={res_c2['value']:.3f})"
+            f" | IG-vs-SHAP cosine: c1 policy={res_c1['ig_vs_shap_cosine']['policy']:.2f} "
+            f"value={res_c1['ig_vs_shap_cosine']['value']:.2f}"
+            f", c2 policy={res_c2['ig_vs_shap_cosine']['policy']:.2f} "
+            f"value={res_c2['ig_vs_shap_cosine']['value']:.2f}"
+        )
 
     with open(args.out_json, "w") as f:
         json.dump(report, f, indent=2)
