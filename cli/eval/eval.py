@@ -82,15 +82,15 @@ def evaluate_model_vs_pure_mcts(
 
         if winner == 0:
             draws += 1
+            winner_name = "Draw"
         elif (winner == 1 and first_player_is_model) or (winner == 2 and not first_player_is_model):
             model_wins += 1
+            winner_name = "Model"
         else:
             pure_mcts_wins += 1
+            winner_name = "MCTS_Pure"
 
-        print(
-            f"[Eval] Game {game_idx + 1}/{num_games}: Winner = "
-            f"{'Model' if winner in [1, 2] and ((winner == 1 and first_player_is_model) or (winner == 2 and not first_player_is_model)) else 'MCTS_Pure' if winner != 0 else 'Draw'}"
-        )
+        print(f"[Eval] Game {game_idx + 1}/{num_games}: Winner = {winner_name}")
 
     total = model_wins + pure_mcts_wins + draws
     model_win_rate = model_wins / total if total > 0 else 0.0

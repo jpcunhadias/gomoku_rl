@@ -128,7 +128,8 @@ class SelfPlayRunner:
 
                 if move_number < self.tau_cutoff_plies:
                     logging.info(
-                        f"[τ dbg] ply={move_number} τ={getattr(current_player, 'temperature', None)}"
+                        f"[τ dbg] ply={move_number} "
+                        f"τ={getattr(current_player, 'temperature', None)}"
                     )
 
                 # Root noise on every move, as in AlphaZero. Whether any is actually added is

@@ -122,7 +122,8 @@ def test_backpropagation():
     assert selected_child.n_visits == 1
     assert selected_child.Q == 0.5
 
-    # The root's Q value should be the average of the two simulations, taking into account the alternating player
+    # The root's Q value should be the average of the two simulations, taking into account
+    # the alternating player
     assert mcts.root.Q == (0.5 - 0.5) / 2
 
 

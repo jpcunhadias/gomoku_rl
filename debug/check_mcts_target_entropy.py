@@ -23,12 +23,12 @@ from pathlib import Path
 project_root = Path(__file__).parent.parent
 sys.path.insert(0, str(project_root))
 
-import argparse
-import math
+import argparse  # noqa: E402
+import math  # noqa: E402
 
-import numpy as np
+import numpy as np  # noqa: E402
 
-from train.replay_buffer import ReplayBuffer
+from train.replay_buffer import ReplayBuffer  # noqa: E402
 
 
 def entropy(p):

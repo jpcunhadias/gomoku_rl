@@ -128,7 +128,8 @@ def main():
     print(f"Games analyzed: {total_games or total}")
     print(f"Early-entropy (RAW) median-of-medians: {med_raw:.3f} (IQR {q1_raw:.3f}–{q3_raw:.3f})")
     print(
-        f"Early-entropy (NORMALIZED) median-of-medians: {med_norm:.3f} (IQR {q1_norm:.3f}–{q3_norm:.3f})"
+        f"Early-entropy (NORMALIZED) median-of-medians: {med_norm:.3f} (IQR "
+        f"{q1_norm:.3f}–{q3_norm:.3f})"
     )
     if total_games:
         print(f"Unique opening-5 keys: {uniq} / {total_games}  ({uniq_rate:.1f}%)")
@@ -139,7 +140,10 @@ def main():
         if not xs:
             return "n=0"
         xs = np.asarray(xs)
-        return f"n={len(xs)} | med={np.median(xs):.1f} | p25={np.percentile(xs, 25):.1f} | p75={np.percentile(xs, 75):.1f}"
+        return (
+            f"n={len(xs)} | med={np.median(xs):.1f} | "
+            f"p25={np.percentile(xs, 25):.1f} | p75={np.percentile(xs, 75):.1f}"
+        )
 
     print("\nSimulation budget by phase (from per-move recs):")
     for ph in ["early", "mid", "late"]:
@@ -149,7 +153,8 @@ def main():
     print("\n=== Guidance (uses NORMALIZED early entropy) ===")
     if np.isnan(med_norm):
         print(
-            "No normalized entropy values found. Ensure per-move logs include legal_mask and entropy_pi_mcts."
+            "No normalized entropy values found. Ensure per-move logs include legal_mask and "
+            "entropy_pi_mcts."
         )
     elif med_norm < 0.45:
         print("Normalized entropy low (<0.45): increase exploration slightly.")
